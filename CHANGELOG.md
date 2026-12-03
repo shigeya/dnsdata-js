@@ -12,7 +12,7 @@ co-developed under the model described in
 "is your TS verifier as featureful as the Go one of the same
 version?" question answerable at a glance.
 
-## [0.15.0]
+## [0.15.0] — 2026-12-03
 
 Released together with dnsdata-go 0.15.0 and the first release of
 dnsdata-rs; the three keep the same version numbers from now on. The
