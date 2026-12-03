@@ -54,6 +54,13 @@ Names that hold white space, `.`, `\`, control octets or octets above
 
 ### Fixed
 
+- A name whose last label ends in an escaped dot (`a\.`) is relative
+  everywhere a name is checked for being absolute (UF-014, as
+  dnsdata-go): the query builder, the strict reader's `$ORIGIN`,
+  `Zone.read_string`'s owner names, `generate_key` / `new_key` owners,
+  the `sign_zone` apex, the `new_authority` apex, and
+  `equal_canonical_names`. They took the escaped dot for the root label.
+  New `trim_final_dot`.
 - A delegation whose authenticated DS RRset holds no DS with an
   algorithm and a digest type the library implements is Insecure,
   reason code `no-ds` (UF-017, as dnsdata-go; RFC 4035 §5.2, RFC 6840

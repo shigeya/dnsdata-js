@@ -11,7 +11,7 @@
 // "com" compare equal, and both "" and "." represent the root.
 
 import { compare_canonical_names as zone_compare_canonical_names } from '../zone/canonical';
-import { split_labels } from '../wire/escape';
+import { split_labels, trim_final_dot } from '../wire/escape';
 
 // CompareCanonicalNames returns -1 / 0 / 1 when a sorts before, equal
 // to, or after b in canonical-name order.
@@ -65,6 +65,7 @@ function canon_labels(name: string): string[] {
     return split_labels(name.toLowerCase());
 }
 
+// strip_trailing_dot drops a final dot that is not escaped (UF-014).
 function strip_trailing_dot(s: string): string {
-    return s.endsWith('.') ? s.slice(0, -1) : s;
+    return trim_final_dot(s);
 }

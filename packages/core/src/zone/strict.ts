@@ -154,7 +154,7 @@ class StrictState {
         const fields = text.split(/\s+/);
         switch (fields[0].toUpperCase()) {
         case '$ORIGIN':
-            if (fields.length !== 2 || !fields[1].endsWith('.')) {
+            if (fields.length !== 2 || !is_fully_qualified(fields[1])) { // UF-014
                 throw new DNSZonePresentationFormatError('$ORIGIN needs one absolute name');
             }
             this.origin = fields[1];

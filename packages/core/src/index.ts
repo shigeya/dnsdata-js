@@ -36,7 +36,7 @@ export * from './types/dns_type_table';
 export * from './types/algorithm';
 export * from './wire/dns_wire';
 export * from './wire/dns_wire_util';
-export { escape_label, unescape_label, is_fully_qualified, split_labels } from './wire/escape';
+export { escape_label, unescape_label, is_fully_qualified, split_labels, trim_final_dot } from './wire/escape';
 export { format_generic_rdata, rdata_to_string } from './wire/rdata_decoder';
 // The DNS message parser (dnsdata-go wire.ParseMessage, UP-002).
 export { parse_message, Header } from './wire/dns_message';

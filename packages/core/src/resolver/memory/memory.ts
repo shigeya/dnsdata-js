@@ -16,6 +16,7 @@
 
 import { Resolver } from '../../verifier/resolver';
 import { Zone } from '../../zone/dns_zone';
+import { is_fully_qualified } from '../../wire/escape';
 import { ResolverResponse } from '../response';
 import { RCODE_REFUSED, answer } from './answer';
 import { MemoryConfigError } from './errors';
@@ -66,7 +67,7 @@ export function new_authority(...opts: Option[]): Authority {
             faults.set(fault_key(normalize(opt.name), opt.qtype), opt.rcode);
             continue;
         }
-        if (!(opt.zone instanceof Zone) || typeof opt.apex !== 'string' || !opt.apex.endsWith('.')) {
+        if (!(opt.zone instanceof Zone) || typeof opt.apex !== 'string' || !is_fully_qualified(opt.apex)) { // UF-014
             throw new MemoryConfigError(`zone "${opt.apex}" needs a fully qualified apex and a zone`);
         }
         const apex = normalize(opt.apex);

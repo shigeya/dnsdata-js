@@ -6,7 +6,7 @@ import {
     DNSWirePointerLoopError,
     DNSWirePointerForwardError,
 } from '../dns_exception';
-import { escape_label, unescape_at } from './escape';
+import { escape_label, is_fully_qualified, unescape_at } from './escape';
 
 // RFC 1035 §2.3.4 size limits.
 const MAX_LABEL_LENGTH = 63;
@@ -237,7 +237,7 @@ export function random_query_id(): number {
 // string encodes as the root label.
 function ensure_fqdn(name: string): string {
     if (name === '') return '.';
-    if (name[name.length - 1] === '.') return name;
+    if (is_fully_qualified(name)) return name; // `a\.` is relative (UF-014)
     return name + '.';
 }
 

@@ -4,6 +4,7 @@
 
 import { WireBuilder } from '../wire/dns_wire_util';
 import { domain_name2wire } from '../wire/dns_wire';
+import { is_fully_qualified } from '../wire/escape';
 import { rdata_to_string, format_generic_rdata } from '../wire/rdata_decoder';
 import { StringToRRType, StringToRRClass, RRTypeName, RRClassName } from '../types/dns_type_table';
 import { DNSZoneRDataFormatError } from '../dns_exception';
@@ -567,7 +568,7 @@ export class Zone {
     // Qualify a name relative to origin: if name doesn't end with '.', append origin
     private _qualify(name: string, origin: string): string {
         if (name === '@') return origin;
-        if (name.endsWith('.')) return name;
+        if (is_fully_qualified(name)) return name; // `a\.` is relative (UF-014)
         return name + '.' + origin;
     }
 

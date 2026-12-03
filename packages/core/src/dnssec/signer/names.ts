@@ -2,7 +2,7 @@
 // `dnssec/signer/nsec.go` labelsOf / isAtOrBelow / sameName and
 // `sign.go` rrsigLabels).
 
-import { split_labels } from '../../wire/escape';
+import { is_fully_qualified, split_labels } from '../../wire/escape';
 
 // labels_of returns name's labels, lower-cased, right-most last; the
 // root has none. An escaped dot stays in its label (UF-014).
@@ -28,9 +28,10 @@ export function same_name(a: string, b: string): boolean {
     return la.length === lb.length && la.every((label, i) => label === lb[i]);
 }
 
-// is_fqdn reports whether name ends with the root dot.
+// is_fqdn reports whether name ends with a root dot that is not escaped
+// (`example\.` is relative, UF-014).
 export function is_fqdn(name: string): boolean {
-    return name.endsWith('.');
+    return is_fully_qualified(name);
 }
 
 // rrsig_labels is the RRSIG Labels field for owner (RFC 4034 §3.1.3):

@@ -90,6 +90,13 @@ export function is_fully_qualified(name: string): boolean {
     return backslashes % 2 === 0;
 }
 
+// trim_final_dot returns name without its final dot when that dot is not
+// escaped (is_fully_qualified), and name as it is otherwise: `a.` gives
+// `a`, `a\.` stays `a\.`. Mirrors dnsdata-go `wire.TrimFinalDot`.
+export function trim_final_dot(name: string): string {
+    return is_fully_qualified(name) ? name.slice(0, -1) : name;
+}
+
 // split_labels splits a name in presentation form into its labels,
 // left-most first, still in presentation form. Only a dot that is not
 // escaped separates labels, and a final such dot (the root) is dropped;
