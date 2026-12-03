@@ -14,13 +14,18 @@ version?" question answerable at a glance.
 
 ## [Unreleased]
 
+## [0.14.0] — 2026-12-03
+
 The auth client retransmits over UDP, as dnsdata-go 0.13.0 (UP-022).
 Until now it sent one datagram per server and waited 5s; with a single
 server configured, one lost datagram failed the query. `timeout_ms` is
 now the wait for one attempt (default 2000) and `udp_attempts` the
 number of attempts per server (default 3); the query's `signal` bounds
-the whole query. To be released as 0.14.0 together with dnsdata-go,
-skipping 0.12 and 0.13.
+the whole query. Released together with dnsdata-go 0.14.0; the line
+skips 0.12 and 0.13 to match it. The shared vectors now include CNAME
+and DNAME records whose target is empty or the root, which both
+siblings report as Bogus with `alias-target-invalid` (UF-010; the
+TypeScript verifier already did).
 
 ### Added
 
