@@ -14,17 +14,17 @@ import { CHILD_ADDR, TYPE_A, add_signed, make_zone } from '../verifier/key_auth_
 const LEAF = 'www.reg.example.';
 
 // UF-013: RDATA with an empty key, digest or next hashed owner never
-// encodes to an empty RDATA. The DNSKEY / DS handlers accept the empty
-// field and write back the octets it was read from; the NSEC3 handler
-// rejects the value and the error reaches the caller (a factory throws,
-// it does not return null). dnsdata-go `dnssec/handlers_test.go::
+// encodes to an empty RDATA. Each handler rejects the value and the
+// error reaches the caller (a factory throws, it does not return null);
+// nothing is written. dnsdata-go `dnssec/handlers_test.go::
 // TestWireBody_EmptyKeyDigestOrHashIsAnError` reads the same RDATA.
 describe('get_wire_body of an empty key, digest or next hashed owner', () => {
-    const encodes: Array<[string, string, string, string]> = [
+    const rejects: Array<[string, string, string, string]> = [
         ['DNSKEY without key', 'DNSKEY', '0101030d', '257 3 13 '],
         ['CDNSKEY without key', 'CDNSKEY', '0101030d', '257 3 13 '],
         ['DS without digest', 'DS', '30390d02', '12345 13 2 '],
         ['CDS without digest', 'CDS', '30390d02', '12345 13 2 '],
+        ['NSEC3 without next hashed owner', 'NSEC3', '010000000000', '1 0 0 - '],
     ];
     const read_value = (type: string, hex: string): string => {
         const rdata = Uint8Array.from(Buffer.from(hex, 'hex'));
@@ -36,21 +36,11 @@ describe('get_wire_body of an empty key, digest or next hashed owner', () => {
         return registry;
     };
 
-    it.each(encodes)('%s writes back the octets it was read from', (_name, type, hex, want_value) => {
+    it.each(rejects)('%s is an error', (_name, type, hex, want_value) => {
         const value = read_value(type, hex);
         expect(value).toBe(want_value);
 
         const rr = new ResourceRecord('example.com.', 3600, 'IN', type, value);
-        const b = new WireBuilder();
-        rr.get_wire_body(b, dnssec_registry());
-        expect(Buffer.from(b.build()).toString('hex')).toBe('0004' + hex);
-    });
-
-    it('NSEC3 without next hashed owner is an error', () => {
-        const value = read_value('NSEC3', '010000000000');
-        expect(value).toBe('1 0 0 - ');
-
-        const rr = new ResourceRecord('example.com.', 3600, 'IN', 'NSEC3', value);
         const b = new WireBuilder();
         expect(() => rr.get_wire_body(b, dnssec_registry())).toThrow(DNSZonePresentationFormatError);
         expect(b.length).toBe(0);

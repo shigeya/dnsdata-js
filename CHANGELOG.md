@@ -25,6 +25,10 @@ version?" question answerable at a glance.
   over one RRset that came in answers to different queries merge under
   one key. Verdicts do not change. mailsec-probe does not read the
   evidence lists.
+- A DNSKEY / CDNSKEY value without key data and a DS / CDS value
+  without digest are rejected with `DNSZonePresentationFormatError`
+  (UF-013, as dnsdata-go): before, `257 3 13 ` encoded to the four
+  fixed octets. An empty key or digest has no use.
 
 ### Fixed
 

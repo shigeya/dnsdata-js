@@ -151,7 +151,8 @@ export class DNSKey extends ResourceRecordHandler {
         super(rr);
         if (typeof flags_or_value === 'string') {
             // Parse from presentation format: "{flags} {protocol} {algorithm} {base64key}"
-            const m = flags_or_value.match(/^(\d+)\s+(\d+)\s+(\d+)\s(.*)$/);
+            // The key must not be empty (UF-013; dnsdata-go `ParseDNSKey` rejects it too).
+            const m = flags_or_value.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(.+)$/);
             if (!m) throw new DNSZonePresentationFormatError("DNSKEY: Presentation format error: " + flags_or_value);
             this.flags = parseInt(m[1]);
             this.protocol = parseInt(m[2]);

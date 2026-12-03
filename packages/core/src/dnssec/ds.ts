@@ -24,7 +24,8 @@ export class DNSRR_DS extends ResourceRecordHandler {
     constructor(rr: ResourceRecord | null, value: string) {
         super(rr);
         // Parse: "{keytag} {algorithm} {digesttype} {hexdigest}"
-        const m = value.match(/^(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/);
+        // The digest must not be empty (UF-013; dnsdata-go `ParseDS` rejects it too).
+        const m = value.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(.+)$/);
         if (!m) throw new DNSZonePresentationFormatError("DS: Presentation format error: " + value);
 
         this.key_tag = parseInt(m[1]);
