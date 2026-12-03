@@ -14,6 +14,11 @@ version?" question answerable at a glance.
 
 ## [Unreleased]
 
+## [0.11.1] — 2026-12-03
+
+A fix only; the 0.12.0 and 0.13.0 features of dnsdata-go (OPKEY
+RDATA, UDP retransmission) are not ported yet, so the line stays 0.11.
+
 ### Fixed
 
 - `rdata_to_string` checks RDATA bounds. A name in RDATA that runs past
