@@ -32,6 +32,11 @@ version?" question answerable at a glance.
 
 ### Fixed
 
+- The RRSig signing constructor, and with it `DNSSecZone.sign_rr`,
+  sets Labels as RFC 4034 §3.1.3 does (UF-016, as dnsdata-go): 0 for
+  the root and without the `*` of a wildcard owner. It counted the
+  dots, so an RRSIG made at `*.example.` did not verify the answers
+  synthesised from it. `rrsig_labels` of the signer was already right.
 - `Result.evidence` lists each DNSKEY, DS and RRSIG value once
   (UF-011, as dnsdata-go). Before, a value was listed again for every
   CNAME / DNAME hop (each hop walks from the root), and when two answers

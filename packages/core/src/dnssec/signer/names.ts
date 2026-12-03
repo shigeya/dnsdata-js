@@ -33,9 +33,9 @@ export function is_fqdn(name: string): boolean {
 }
 
 // rrsig_labels is the RRSIG Labels field for owner (RFC 4034 §3.1.3):
-// the label count without the root, and without a leading wildcard.
-// Unlike the dot-counting RRSig signing constructor, it is right for the
-// root (0) and for wildcard owners.
+// the label count without the root, and without a leading wildcard:
+// 0 for the root, one less than the dots for a wildcard owner. The
+// RRSig signing constructor computes the same since UF-016.
 export function rrsig_labels(owner: string): number {
     const labels = labels_of(owner);
     return labels.length > 0 && labels[0] === '*' ? labels.length - 1 : labels.length;

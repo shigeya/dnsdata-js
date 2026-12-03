@@ -6,6 +6,14 @@ import { StringToRRType, RRTypeName } from '../types/dns_type_table';
 import { ResourceRecord, ResourceRecordHandler } from '../zone/dns_zone';
 import { DNSZonePresentationFormatError } from '../dns_exception';
 import { DNSKey } from './dnskey';
+import { label_count } from './dnssec_util';
+
+// rrsig_labels is the RRSIG Labels field for owner (RFC 4034 §3.1.3),
+// as dnssec/signer computes it.
+function rrsig_labels(owner: string): number {
+    const labels = label_count(owner);
+    return owner === '*' || owner.startsWith('*.') ? labels - 1 : labels;
+}
 
 export class RRSig extends ResourceRecordHandler {
     readonly type_covered: number;
@@ -37,7 +45,9 @@ export class RRSig extends ResourceRecordHandler {
             // Construct for signing.
             this.type_covered = type;
             this.algorithm = key.algorithm;
-            this.labels = (value_or_label.match(/\./g) || []).length;
+            // RFC 4034 §3.1.3: no root label, no leading wildcard (UF-016;
+            // it counted the dots, one too many for "." and "*." owners).
+            this.labels = rrsig_labels(value_or_label);
             this.original_ttl = ttl;
             this.expire = expire!;
             this.inception = inception!;

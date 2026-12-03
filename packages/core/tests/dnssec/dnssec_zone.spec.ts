@@ -446,6 +446,40 @@ describe("DNSSecZone Ed25519 (algorithm 15)", () => {
     });
 });
 
+// UF-016: the signing constructor sets Labels as RFC 4034 §3.1.3 does
+// (no root label, no leading wildcard), so an RRSIG that sign_rr makes
+// at a wildcard owner verifies an answer synthesised from it.
+// dnsdata-go `dnssec/rrsig_test.go::TestNewRRSig_LabelsFollowRFC4034`.
+describe("RRSig Labels when signing", () => {
+    const ed25519_zone = (): { zone: DNSSecZone; dnskey: DNSKey } => {
+        const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+        const jwk = publicKey.export({ format: 'jwk' } as any) as any;
+        const zone = new DNSSecZone();
+        zone.add_rr_from_parts("example.", 3600, "IN", "DNSKEY",
+            `257 3 15 ${Buffer.from(jwk.x, 'base64url').toString('base64')}`);
+        const dnskey = zone.find_rr("example.", 48)!.get_handler() as DNSKey;
+        dnskey.set_private_key(privateKey);
+        return { zone, dnskey };
+    };
+
+    it.each([[".", 0], ["example.", 1], ["www.example.", 2], ["*.example.", 1], ["*.a.example.", 2]])(
+        "%s has %d labels", (owner, want) => {
+            const { dnskey } = ed25519_zone();
+            expect(new RRSig(null, owner as string, 300, 1, 0, 1, dnskey).labels).toBe(want);
+        });
+
+    it("an RRSIG signed at a wildcard owner verifies the synthesised answer", () => {
+        const { zone, dnskey } = ed25519_zone();
+        zone.add_rr_from_parts("*.example.", 300, "IN", "A", "192.0.2.20");
+        const sig = zone.sign_rr("*.example.", 300, 1, dnskey, 1000000000, 2000000000);
+        expect(sig).not.toBeNull();
+        zone.add_rr_from_parts("x.example.", 300, "IN", "A", "192.0.2.20");
+        zone.add_rr_from_parts("x.example.", 300, "IN", "RRSIG", sig!.value);
+        zone.add_trusted_key(dnskey);
+        expect(zone.verify_rrset("x.example.", 1)).toBe(true);
+    });
+});
+
 describe("DNSSecZone zone file parsing", () => {
     it("can parse a zone with DNSKEY and RRSIG records", () => {
         const zone = new DNSSecZone();
