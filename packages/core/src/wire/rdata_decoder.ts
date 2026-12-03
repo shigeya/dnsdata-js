@@ -66,7 +66,7 @@ export function rdata_to_string(msg: Uint8Array, rrtype: number, rdata: Uint8Arr
         case TYPE_NS:
         case TYPE_CNAME:
         case TYPE_PTR:
-        case TYPE_DNAME:      return decode_single_name(msg, rdataStart);
+        case TYPE_DNAME:      return decode_single_name(msg, rdata, rdataStart);
         case TYPE_MX:         return decode_mx(msg, rdata, rdataStart);
         case TYPE_TXT:        return decode_txt(rdata);
         case TYPE_SOA:        return decode_soa(msg, rdata, rdataStart);
@@ -114,26 +114,47 @@ function decode_aaaa(rdata: Uint8Array): string {
     return format_ipv6(rdata);
 }
 
-function decode_single_name(msg: Uint8Array, rdataStart: number): string {
-    try {
-        const { name } = parse_domain_name(msg, rdataStart);
-        return name;
-    } catch (err) {
-        throw new DNSRDataDecodeError(`domain name: ${error_message(err)}`);
+// Returns the offset just past rdata in msg, or throws when rdata does
+// not lie within msg. Decoders that read names from msg call it first,
+// so an inconsistent (msg, rdata, rdataStart) is a decode error rather
+// than a read past the message. dnsdata-go UPSTREAM_FEEDBACK.md UF-009.
+function rdata_end(msg: Uint8Array, rdata: Uint8Array, rdataStart: number): number {
+    const end = rdataStart + rdata.length;
+    if (!Number.isInteger(rdataStart) || rdataStart < 0 || end > msg.length) {
+        throw new DNSRDataDecodeError(
+            `rdata at offset ${rdataStart} (${rdata.length} octets) outside the ${msg.length}-octet message`);
     }
+    return end;
+}
+
+// Decodes the name at pos in msg (following compression pointers) and
+// throws unless the name, as it appears at pos, ends within the RDATA,
+// which ends at end. dnsdata-go UPSTREAM_FEEDBACK.md UF-009.
+function parse_rdata_name(msg: Uint8Array, pos: number, end: number, what: string): { name: string; next: number } {
+    let parsed: { name: string; next: number };
+    try {
+        parsed = parse_domain_name(msg, pos);
+    } catch (err) {
+        throw new DNSRDataDecodeError(`${what}: ${error_message(err)}`);
+    }
+    if (parsed.next > end) {
+        throw new DNSRDataDecodeError(`${what} extends past rdata`);
+    }
+    return parsed;
+}
+
+function decode_single_name(msg: Uint8Array, rdata: Uint8Array, rdataStart: number): string {
+    const end = rdata_end(msg, rdata, rdataStart);
+    return parse_rdata_name(msg, rdataStart, end, 'domain name').name;
 }
 
 function decode_mx(msg: Uint8Array, rdata: Uint8Array, rdataStart: number): string {
     if (rdata.length < 3) {
         throw new DNSRDataDecodeError(`MX rdata length ${rdata.length}`);
     }
+    const end = rdata_end(msg, rdata, rdataStart);
     const pref = (rdata[0] << 8) | rdata[1];
-    let name: string;
-    try {
-        ({ name } = parse_domain_name(msg, rdataStart + 2));
-    } catch (err) {
-        throw new DNSRDataDecodeError(`MX exchange: ${error_message(err)}`);
-    }
+    const { name } = parse_rdata_name(msg, rdataStart + 2, end, 'MX exchange');
     return `${pref} ${name}`;
 }
 
@@ -207,19 +228,10 @@ function txt_quote(s: Uint8Array): string {
 }
 
 function decode_soa(msg: Uint8Array, rdata: Uint8Array, rdataStart: number): string {
-    let mname: string, next: number;
-    try {
-        ({ name: mname, next } = parse_domain_name(msg, rdataStart));
-    } catch (err) {
-        throw new DNSRDataDecodeError(`SOA mname: ${error_message(err)}`);
-    }
-    let rname: string;
-    try {
-        ({ name: rname, next } = parse_domain_name(msg, next));
-    } catch (err) {
-        throw new DNSRDataDecodeError(`SOA rname: ${error_message(err)}`);
-    }
-    if (next + 20 > rdataStart + rdata.length) {
+    const end = rdata_end(msg, rdata, rdataStart);
+    const { name: mname, next: afterMname } = parse_rdata_name(msg, rdataStart, end, 'SOA mname');
+    const { name: rname, next } = parse_rdata_name(msg, afterMname, end, 'SOA rname');
+    if (next + 20 > end) {
         throw new DNSRDataDecodeError('SOA fixed fields truncated');
     }
     const view = new DataView(msg.buffer, msg.byteOffset, msg.byteLength);
@@ -238,12 +250,8 @@ function decode_srv(msg: Uint8Array, rdata: Uint8Array, rdataStart: number): str
     const prio   = (rdata[0] << 8) | rdata[1];
     const weight = (rdata[2] << 8) | rdata[3];
     const port   = (rdata[4] << 8) | rdata[5];
-    let target: string;
-    try {
-        ({ name: target } = parse_domain_name(msg, rdataStart + 6));
-    } catch (err) {
-        throw new DNSRDataDecodeError(`SRV target: ${error_message(err)}`);
-    }
+    const end = rdata_end(msg, rdata, rdataStart);
+    const { name: target } = parse_rdata_name(msg, rdataStart + 6, end, 'SRV target');
     return `${prio} ${weight} ${port} ${target}`;
 }
 
@@ -287,6 +295,7 @@ function decode_rrsig(msg: Uint8Array, rdata: Uint8Array, rdataStart: number): s
     if (rdata.length < 18) {
         throw new DNSRDataDecodeError(`RRSIG rdata length ${rdata.length}`);
     }
+    const end = rdata_end(msg, rdata, rdataStart);
     const view = new DataView(msg.buffer, msg.byteOffset + rdataStart, rdata.length);
     const typeCovered = view.getUint16(0);
     const algorithm   = rdata[2];
@@ -296,27 +305,15 @@ function decode_rrsig(msg: Uint8Array, rdata: Uint8Array, rdataStart: number): s
     const inception   = view.getUint32(12);
     const keyTag      = view.getUint16(16);
 
-    let signer: string, next: number;
-    try {
-        ({ name: signer, next } = parse_domain_name(msg, rdataStart + 18));
-    } catch (err) {
-        throw new DNSRDataDecodeError(`RRSIG signer: ${error_message(err)}`);
-    }
-    if (next > rdataStart + rdata.length) {
-        throw new DNSRDataDecodeError('RRSIG signer extends past rdata');
-    }
-    const signature = Buffer.from(msg.subarray(next, rdataStart + rdata.length)).toString('base64');
+    const { name: signer, next } = parse_rdata_name(msg, rdataStart + 18, end, 'RRSIG signer');
+    const signature = Buffer.from(msg.subarray(next, end)).toString('base64');
     return `${RRTypeName(typeCovered)} ${algorithm} ${labels} ${originalTTL} ${expire} ${inception} ${keyTag} ${signer} ${signature}`;
 }
 
 function decode_nsec(msg: Uint8Array, rdata: Uint8Array, rdataStart: number): string {
-    let nextDomain: string, next: number;
-    try {
-        ({ name: nextDomain, next } = parse_domain_name(msg, rdataStart));
-    } catch (err) {
-        throw new DNSRDataDecodeError(`NSEC next: ${error_message(err)}`);
-    }
-    const bitmap = msg.subarray(next, rdataStart + rdata.length);
+    const end = rdata_end(msg, rdata, rdataStart);
+    const { name: nextDomain, next } = parse_rdata_name(msg, rdataStart, end, 'NSEC next');
+    const bitmap = msg.subarray(next, end);
     const types = decode_bitmap(bitmap);
     return [nextDomain, ...types.map(RRTypeName)].join(' ');
 }

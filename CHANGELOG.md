@@ -14,6 +14,18 @@ version?" question answerable at a glance.
 
 ## [Unreleased]
 
+### Fixed
+
+- `rdata_to_string` checks RDATA bounds. A name in RDATA that runs past
+  the end of the RDATA (NS, CNAME, PTR, DNAME, MX, SRV, SOA, NSEC;
+  RRSIG already checked its signer) now throws `DNSRDataDecodeError`;
+  before, those types returned a name made of the following record's
+  octets, and an NSEC of that kind listed no types. RDATA that does not
+  lie within the message also throws `DNSRDataDecodeError` instead of a
+  `RangeError` from `DataView` (RRSIG, SOA) or a silently short bitmap
+  (NSEC). Shared vectors `tests/testdata/rdata_bounds.json`, the same
+  fix as dnsdata-go 0.13.1 (UF-009).
+
 ## [0.11.0] — 2026-10-10
 
 Names in the RDATA of NSEC, SVCB and HTTPS keep their case on the wire,
