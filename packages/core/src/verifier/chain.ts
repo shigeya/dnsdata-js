@@ -498,10 +498,15 @@ export function descendant_zones(qname: string): string[] {
     return out;
 }
 
+// push_evidence appends value to the list under key unless the list
+// already holds it. An evidence list stands for an RRset, which never
+// holds the same record twice (RFC 2181 §5), but the walk sees the same
+// record more than once: each alias hop walks again from the root, and
+// two answers can carry the same NSEC / NSEC3 and its RRSIG. UF-011.
 function push_evidence(into: Record<string, string[]>, key: string, value: string): void {
     const list = into[key];
-    if (list) list.push(value);
-    else into[key] = [value];
+    if (!list) into[key] = [value];
+    else if (!list.includes(value)) list.push(value);
 }
 
 // summarize_zone collects a ZoneStep for the result chain. The DNSKEYs

@@ -64,6 +64,31 @@ describe('memory authority: alias answers', () => {
     });
 });
 
+// UF-011: each evidence list holds a record once, though the walk sees
+// some records twice: again after an alias hop (each hop walks from the
+// root), and in two answers that carry the same NSEC3 (the denials of DS
+// at wild.example.test. and x.wild.example.test.).
+describe('verifier: evidence holds each record once', () => {
+    const h = buildHierarchy();
+    const aliases = newVerifier(h, newAuthority(h, aliasLeaf(h)), now);
+    const n3 = buildHierarchy({});
+    const nsec3 = newVerifier(n3, newAuthority(n3, n3.leaf), now);
+
+    it.each([
+        ['after a wildcard CNAME hop', aliases, 'x.sub.wc.example.test.', 'TXT'],
+        ['after a DNAME hop', aliases, 'www.old.example.test.', 'TXT'],
+        ['one NSEC3 in two denials', nsec3, 'x.wild.example.test.', 'A'],
+    ] as const)('%s', async (_name, v, qname, qtype) => {
+        const { evidence } = await v.validate(qname, T(qtype));
+        expect(evidence.dnskeys['example.test.']).toHaveLength(2);
+        for (const lists of [evidence.dnskeys, evidence.dses, evidence.rrsigs]) {
+            for (const [key, values] of Object.entries(lists)) {
+                expect([key, new Set(values).size]).toEqual([key, values.length]);
+            }
+        }
+    });
+});
+
 // A name below a DNAME cannot be a zone cut (RFC 6672 §2.4), so the walker
 // must not prove "no DS" for it from an opt-out NSEC3 that happens to
 // cover its hash; that NSEC3 arrived as the denial for the DNAME owner

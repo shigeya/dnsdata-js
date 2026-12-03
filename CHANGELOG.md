@@ -14,6 +14,15 @@ version?" question answerable at a glance.
 
 ## [Unreleased]
 
+### Fixed
+
+- `Result.evidence` lists each DNSKEY, DS and RRSIG value once
+  (UF-011, as dnsdata-go). Before, a value was listed again for every
+  CNAME / DNAME hop (each hop walks from the root), and when two answers
+  carried the same record, such as one NSEC3 denying DS at two names.
+  Verdicts do not change; the `evidence` object of a Result that
+  followed an alias is shorter.
+
 ## [0.14.0] — 2026-12-03
 
 The auth client retransmits over UDP, as dnsdata-go 0.13.0 (UP-022).
