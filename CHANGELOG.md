@@ -14,6 +14,18 @@ version?" question answerable at a glance.
 
 ## [Unreleased]
 
+### Changed
+
+- The key of an RRSIG in `Result.evidence.rrsigs` names the type the
+  RRSIG covers, not the type of the query whose answer carried it
+  (UF-012, as dnsdata-go): the RRSIG of an NSEC that denies DS at
+  `www.example.test.` is now under `www.example.test./NSEC`, not
+  `www.example.test./DS`, and a CNAME's RRSIG under `<owner>/CNAME`, not
+  `<owner>/A`. Keys that named the query type change, and signatures
+  over one RRset that came in answers to different queries merge under
+  one key. Verdicts do not change. mailsec-probe does not read the
+  evidence lists.
+
 ### Fixed
 
 - `Result.evidence` lists each DNSKEY, DS and RRSIG value once

@@ -89,6 +89,33 @@ describe('verifier: evidence holds each record once', () => {
     });
 });
 
+// UF-012: an RRSIG in the evidence is keyed by its owner and the type it
+// covers, not by the type of the query whose answer carried it. Ports
+// dnsdata-go TestHierarchy_EvidenceRRSIGKeyNamesTheCoveredType.
+describe('verifier: the RRSIG evidence key names the covered type', () => {
+    const h = buildHierarchy();
+    const base = newVerifier(h, newAuthority(h, h.leaf), now);
+    const n3 = buildHierarchy({});
+    const nsec3 = newVerifier(n3, newAuthority(n3, n3.leaf), now);
+
+    it.each([
+        ['a CNAME answer', base, 'alias.example.test.', 'A', 'alias.example.test./CNAME'],
+        ['NODATA proven by NSEC', base, 'www.example.test.', 'MX', 'www.example.test./NSEC'],
+        ['no DS at a non-cut name', base, 'www.example.test.', 'A', 'www.example.test./NSEC'],
+        ['NXDOMAIN proven by NSEC3', nsec3, 'nope.example.test.', 'A', ''],
+    ] as const)('%s', async (_name, v, qname, qtype, want_key) => {
+        const { rrsigs } = (await v.validate(qname, T(qtype))).evidence;
+        if (want_key !== '') {
+            expect([want_key, (rrsigs[want_key] ?? []).length > 0]).toEqual([want_key, true]);
+        }
+        for (const [key, values] of Object.entries(rrsigs)) {
+            for (const value of values) {
+                expect([value, key.split('/')[1]]).toEqual([value, value.split(' ')[0]]);
+            }
+        }
+    });
+});
+
 // A name below a DNAME cannot be a zone cut (RFC 6672 §2.4), so the walker
 // must not prove "no DS" for it from an opt-out NSEC3 that happens to
 // cover its hash; that NSEC3 arrived as the denial for the DNAME owner

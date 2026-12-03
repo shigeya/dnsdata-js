@@ -65,8 +65,9 @@ export interface SigCheck {
 export interface Evidence {
     dnskeys: Record<string, string[]>;
     dses:    Record<string, string[]>;
-    // Composite key "<name>/<rrtype>" so signatures stay separable
-    // per rrset.
+    // Composite key "<name>/<rrtype>", where rrtype is the type the
+    // RRSIG covers (its first field; dnsdata-go UF-012), so signatures
+    // stay separable per rrset.
     rrsigs:  Record<string, string[]>;
 }
 

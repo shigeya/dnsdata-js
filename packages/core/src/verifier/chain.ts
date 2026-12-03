@@ -8,6 +8,7 @@ import * as crypto from 'crypto';
 import { ResourceRecord } from '../zone/dns_zone';
 import { DNSSecZone, KeyVerifyMode } from '../dnssec/dnssec_zone';
 import { DNSKey, DNSRR_DS } from '../dnssec/dnssec_rr';
+import { RRSig } from '../dnssec/rrsig';
 import { StringToRRType } from '../types/dns_type_table';
 import { equal_canonical_names } from '../dnssec/dnssec_util';
 import { Verdict, MAX_ALIAS_HOPS, combine_verdicts } from './verdict';
@@ -459,12 +460,26 @@ function apply_records(records: ResourceRecord[], z: DNSSecZone, name: string, q
         } else if (rr.type === TYPE_DS) {
             push_evidence(result.evidence.dses, rr.label, rr.value);
         } else if (rr.type === TYPE_RRSIG) {
-            const key = `${rr.label}/${qtype_mnemonic(qtype)}`;
+            const key = `${rr.label}/${rrsig_covered_mnemonic(rr, z, qtype)}`;
             push_evidence(result.evidence.rrsigs, key, rr.value);
         }
         if (rr.type === qtype && equal_canonical_names(rr.label, name)) matching++;
     }
     return matching;
+}
+
+// Names the type an RRSIG covers, the type part of its evidence key, so
+// that the signatures of one RRset share a key whatever query carried
+// them (dnsdata-go UF-012). An RRSIG whose value does not parse falls
+// back to the query type, the key used before.
+function rrsig_covered_mnemonic(rr: ResourceRecord, z: DNSSecZone, qtype: number): string {
+    let handler: unknown = null;
+    try {
+        handler = rr.get_handler(z.get_registry());
+    } catch {
+        handler = null;
+    }
+    return qtype_mnemonic(handler instanceof RRSig ? handler.type_covered : qtype);
 }
 
 // Returns every DNSKEY in the root zone whose DS digest matches one of
