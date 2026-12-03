@@ -32,6 +32,15 @@ version?" question answerable at a glance.
 
 ### Fixed
 
+- A delegation whose authenticated DS RRset holds no DS with an
+  algorithm and a digest type the library implements is Insecure,
+  reason code `no-ds` (UF-017, as dnsdata-go; RFC 4035 §5.2, RFC 6840
+  §5.2). It was Bogus (`ds-mismatch`), or `validate()` rejected: with
+  a plain `Error` for a DS of an unknown digest type whose key tag and
+  algorithm named a key (even when a usable DS followed it), and with
+  `VerifierError` for a DS of an algorithm the library cannot verify.
+  One usable DS keeps the usual checks, so a usable DS that matches no
+  key is still Bogus.
 - The RRSig signing constructor, and with it `DNSSecZone.sign_rr`,
   sets Labels as RFC 4034 §3.1.3 does (UF-016, as dnsdata-go): 0 for
   the root and without the `*` of a wildcard owner. It counted the

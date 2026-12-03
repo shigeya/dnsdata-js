@@ -13,7 +13,7 @@ import { StringToRRType } from '../types/dns_type_table';
 import { equal_canonical_names } from '../dnssec/dnssec_util';
 import { Verdict, MAX_ALIAS_HOPS, combine_verdicts } from './verdict';
 import { DSSummary, HopOutcome, KeySummary, Result, SigCheck, ZoneStep } from './result';
-import { SigStatus } from '../dnssec/sigcheck';
+import { SigStatus, verifiable_algorithm } from '../dnssec/sigcheck';
 import { add_step, add_zone_sigs } from './sigcheck';
 import { StepKind, emit_alias, emit_lookup, emit_verdict } from './events';
 import {
@@ -262,6 +262,12 @@ async function descend_into(v: Verifier, parentZone: DNSSecZone, parentName: str
         return {
             status: 'bogus', reason: `DS rrset for ${childName} did not verify under ${parentName}`,
             code: dsCheck.code, sigs: dsCheck.sigs,
+        };
+    }
+    if (ds_set_unusable(parentZone, childName)) {
+        return {
+            status: 'insecure',
+            reason: `no DS for ${childName} at ${parentName} has a supported algorithm and digest type`,
         };
     }
 
@@ -574,13 +580,32 @@ function match_ksks_with_ds(childZone: DNSSecZone, parentZone: DNSSecZone, paren
     }
     const dses = parentZone.find_rrset(childName, TYPE_DS)
         .map((rr) => parentZone.handler(rr))
-        .filter((h): h is DNSRR_DS => h instanceof DNSRR_DS);
+        .filter((h): h is DNSRR_DS => h instanceof DNSRR_DS && usable_ds(h));
     const ksks = childZone.find_dnskeys(childName).filter((key) =>
         dses.some((ds) =>
             ds.key_tag === key.key_tag && ds.algorithm === key.algorithm &&
             ds.verify_digest(key.get_ds_digest_data())));
     if (ksks.length > 0) return ksks;
     return { reason: `no DNSKEY at ${childName} matched a DS record in ${parentName}`, code: ReasonCode.DSMismatch };
+}
+
+// usable_ds reports whether the library implements both the algorithm
+// and the digest type of ds. An unusable DS is left out of the key
+// match (its digest type would throw in verify_digest).
+function usable_ds(ds: DNSRR_DS): boolean {
+    return verifiable_algorithm(ds.algorithm) && ds_digest_algorithm(ds.digest_type) !== null;
+}
+
+// ds_set_unusable reports whether every DS for childName in parentZone
+// parses and none is usable. Such a delegation has no supported
+// authentication path and is treated as if no DS existed: Insecure
+// (RFC 4035 §5.2, RFC 6840 §5.2; UF-017). A usable DS keeps the usual
+// DS / DNSKEY checks.
+function ds_set_unusable(parentZone: DNSSecZone, childName: string): boolean {
+    return parentZone.find_rrset(childName, TYPE_DS).every((rr) => {
+        const h = parentZone.handler(rr);
+        return h instanceof DNSRR_DS && !usable_ds(h);
+    });
 }
 
 // Computes the DS digest from a candidate DNSKEY and compares it
