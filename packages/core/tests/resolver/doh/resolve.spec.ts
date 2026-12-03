@@ -6,7 +6,9 @@ import { AddressInfo } from 'net';
 import {
     DoHClient,
     DOH_MEDIA_TYPE,
+    FetchFn,
 } from '../../../src/resolver/doh/client';
+import { Verifier, VerifierChainTimeoutError, VerifierResolverError } from '../../../src/verifier';
 import { DoHResponseError } from '../../../src/resolver/doh/errors';
 // Importing resolve.ts has the side-effect of installing
 // DoHClient.prototype.resolve. The barrel does it too — this spec
@@ -206,5 +208,37 @@ describe('DoHClient.resolve', () => {
         const srv = track(await start_server(Buffer.from([0x00, 0x01, 0x02])));
         const c = new DoHClient({ providers: [srv.url], timeout_ms: 2000 });
         await expect(c.resolve('example.com.', TYPE_A)).rejects.toBeInstanceOf(DoHResponseError);
+    });
+});
+
+// UF-015: a DoH query cut short by the caller's signal makes the
+// verifier throw VerifierChainTimeoutError; the client's own
+// per-provider timeout is a resolver failure, not the caller's deadline.
+// (dnsdata-go wrapped the cause as text, so its verifier reported the
+// caller's deadline as a resolver error; dnsdata-js was not affected.)
+describe('DoH query cut short, through the verifier', () => {
+    // A provider that never answers: the fetch settles only on abort.
+    const stalling_fetch: FetchFn = (_url, init) => new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+            reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+        }, { once: true });
+    });
+    const verifier_over = (c: DoHClient): Verifier => new Verifier({
+        resolver: { query: (name, qtype, signal) => c.resolve(name, qtype, signal) },
+    });
+
+    it("by the caller's signal is a chain timeout", async () => {
+        const c = new DoHClient({ providers: ['https://doh.invalid/dns-query'], fetch_fn: stalling_fetch });
+        const v = verifier_over(c);
+        await expect(v.validate('example.com.', TYPE_A, AbortSignal.timeout(50)))
+            .rejects.toBeInstanceOf(VerifierChainTimeoutError);
+    });
+
+    it("by the client's timeout is a resolver error", async () => {
+        const c = new DoHClient({
+            providers: ['https://doh.invalid/dns-query'], fetch_fn: stalling_fetch, timeout_ms: 50,
+        });
+        const v = verifier_over(c);
+        await expect(v.validate('example.com.', TYPE_A)).rejects.toBeInstanceOf(VerifierResolverError);
     });
 });
