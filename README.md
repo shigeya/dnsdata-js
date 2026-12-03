@@ -8,14 +8,15 @@ resource record types. Intended for building DNS tools, validators, custom
 resolvers, and protocol experiments where direct control over wire-level
 details matters more than a turnkey resolver API.
 
-A sibling Go implementation,
-[`dnsdata-go`](https://github.com/shigeya/dnsdata-go), is being developed
-in parallel. The two share the `~/.dnsdata/` on-disk location so root
-trust anchors and similar artifacts are interoperable.
+Sibling implementations in Go,
+[`dnsdata-go`](https://github.com/shigeya/dnsdata-go), and in Rust,
+[`dnsdata-rs`](https://github.com/shigeya/dnsdata-rs), are developed in
+parallel with the same version numbers. This one and the Go one share the
+`~/.dnsdata/` on-disk location so root trust anchors and similar artifacts
+are interoperable.
 
-> **Status: pre-release (`0.0.1`).** The API is still evolving — expect
-> breaking changes before `1.0`. Not yet published to npm; install from
-> source.
+> **Status: 0.15.0.** The API is still evolving — expect breaking
+> changes before `1.0`. Not yet published to npm; install from source.
 
 ## Highlights
 
@@ -103,6 +104,9 @@ verification (all supported algorithms), and every supported RR type.
 - **[dnsdata-go](https://github.com/shigeya/dnsdata-go)** — Go sibling
   implementation. Shares the `~/.dnsdata/` user-data location with this
   project.
+- **[dnsdata-rs](https://github.com/shigeya/dnsdata-rs)** — Rust sibling
+  implementation, for native programs and for the browser
+  (`wasm32-unknown-unknown`).
 
 ## License
 

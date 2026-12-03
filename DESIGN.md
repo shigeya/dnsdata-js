@@ -333,6 +333,7 @@ captures the high-level milestones.
 | v0.11.0 | NSEC next names and SVCB / HTTPS targets keep their case on the wire (RFC 6840 §5.1); `domain_name2wire_preserve_case`; a zone signed by BIND with mixed-case names in `tests/testdata/bind/` | UF-008 |
 | v0.11.1 | `rdata_to_string` checks RDATA bounds: a name past the end of its RDATA, or RDATA outside the message, throws `DNSRDataDecodeError` instead of a misread name or a `RangeError`; shared vectors `tests/testdata/rdata_bounds.json` | UF-009 |
 | v0.14.0 | The auth client retransmits over UDP (`udp_attempts`, default 3; `timeout_ms` is per attempt, default 2000) and skips stray datagrams until the attempt's deadline; `AuthUDPNoReplyError`; shared vectors with empty and root CNAME / DNAME targets (`alias-target-invalid`) | UP-022, UF-010 |
+| v0.15.0 | Released with dnsdata-go 0.15.0 and the first release of dnsdata-rs. RRSIG evidence keyed by the covered type; each evidence value listed once; a DS RRset with no usable DS is Insecure (`no-ds`); an empty DNSKEY key or DS digest is rejected; RRSIG Labels per RFC 4034 §3.1.3 when signing; `default_providers()` in dnsdata-go's order; names presented and read with the RFC 1035 §5.1 escapes | UF-011 – UF-014, UF-016 – UF-018 |
 
 Coordinated with mailsec-probe Phase 3.0 (target: mailsec-probe v0.1.0
 → v0.3.0).

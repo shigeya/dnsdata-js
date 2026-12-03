@@ -6,9 +6,6 @@ are first-class implementations — neither is permanently "upstream".
 [`dnsdata-rs`](https://github.com/shigeya/dnsdata-rs) (Rust) is the third
 sibling; see [The Rust sibling](#the-rust-sibling).
 
-The cross-repo design contract, source-of-truth assignments, and the
-overall port-back policy are described in the workspace-level
-[`dnsdata-workspace` `DESIGN.md`](https://github.com/shigeya/dnsdata-workspace/blob/main/DESIGN.md).
 This document captures the TS-side view of the sibling relationship.
 
 ## Origination
@@ -147,8 +144,8 @@ intentional language-idiomatic choices:
 ## The Rust sibling
 
 [`dnsdata-rs`](https://github.com/shigeya/dnsdata-rs) is ported from
-`dnsdata-go` and follows it until its feature set catches up; after that
-the three are maintained as equals. What this means on the TS side:
+`dnsdata-go`. It caught up with 0.15.0; the three are now maintained as
+equals. What this means on the TS side:
 
 - **Fixes.** A fix found in any of the three is filed in dnsdata-go
   [`UPSTREAM_FEEDBACK.md`](https://github.com/shigeya/dnsdata-go/blob/main/UPSTREAM_FEEDBACK.md),
@@ -161,8 +158,8 @@ the three are maintained as equals. What this means on the TS side:
 - **Contract.** The `Result` JSON, verdict and reason-code strings,
   presentation strings and wire output are byte-for-byte the same in all
   three.
-- **Versions.** dnsdata-rs uses its own 0.x versions until it catches up,
-  then joins the minor version dnsdata-go and dnsdata-js share.
+- **Versions.** dnsdata-rs's first release is 0.15.0, together with
+  dnsdata-go and dnsdata-js; the three keep the same numbers.
 
 ## Feature origin tagging
 

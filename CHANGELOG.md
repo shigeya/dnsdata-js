@@ -12,7 +12,14 @@ co-developed under the model described in
 "is your TS verifier as featureful as the Go one of the same
 version?" question answerable at a glance.
 
-## [Unreleased]
+## [0.15.0]
+
+Released together with dnsdata-go 0.15.0 and the first release of
+dnsdata-rs; the three keep the same version numbers from now on. The
+`evidence` keys of RRSIGs change (UF-012), and a DS RRset with no usable
+DS turns a Bogus result into Insecure (UF-017), hence a minor release.
+Names that hold white space, `.`, `\`, control octets or octets above
+0x7f are now presented with escapes (UF-014).
 
 ### Changed
 
