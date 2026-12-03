@@ -10,65 +10,17 @@ import {
     AuthNoServersError,
     AuthAllServersFailedError,
     AuthIDMismatchError,
+    AuthUDPNoReplyError,
     normalize_addr,
 } from '../../../src/resolver/auth/resolver_auth';
 import { domain_name2wire, build_query_with_id } from '../../../src/wire/dns_wire';
+import { build_response_to } from './fixtures';
 
 const TYPE_A = 1;
 const TYPE_DNSKEY = 48;
 const CLASS_IN = 1;
 
 // --- Fixtures -----------------------------------------------------------
-
-// build_response_to constructs a DNS response that copies the
-// transaction ID from `query` so the auth client accepts it. Carries
-// one answer RR (or none when the TC flag is set).
-function build_response_to(
-    query: Uint8Array,
-    name: string,
-    rrtype: number,
-    ttl: number,
-    rdata: Uint8Array,
-    tc: boolean,
-): Uint8Array {
-    if (query.length < 12) throw new Error("query too short");
-    const query_id = (query[0] << 8) | query[1];
-    const qname = domain_name2wire(name);
-
-    // Header: id, flags=0x8180 (QR|RD|RA, RCODE=0) [+ TC if requested],
-    // QDCOUNT=1, ANCOUNT=(tc?0:1), NSCOUNT=0, ARCOUNT=0.
-    const flags = tc ? 0x8180 | 0x0200 : 0x8180;
-    const an_count = tc ? 0 : 1;
-
-    const question_len = qname.length + 4;
-    const answer_len = tc ? 0 : qname.length + 10 + rdata.length;
-    const total = 12 + question_len + answer_len;
-
-    const out = new Uint8Array(total);
-    const view = new DataView(out.buffer);
-    let p = 0;
-    view.setUint16(p, query_id);  p += 2;
-    view.setUint16(p, flags);     p += 2;
-    view.setUint16(p, 1);         p += 2; // QDCOUNT
-    view.setUint16(p, an_count);  p += 2;
-    view.setUint16(p, 0);         p += 2;
-    view.setUint16(p, 0);         p += 2;
-
-    out.set(qname, p);            p += qname.length;
-    view.setUint16(p, rrtype);    p += 2;
-    view.setUint16(p, CLASS_IN);  p += 2;
-
-    if (!tc) {
-        out.set(qname, p);              p += qname.length;
-        view.setUint16(p, rrtype);      p += 2;
-        view.setUint16(p, CLASS_IN);    p += 2;
-        view.setUint32(p, ttl);         p += 4;
-        view.setUint16(p, rdata.length); p += 2;
-        out.set(rdata, p);              p += rdata.length;
-    }
-
-    return out;
-}
 
 // build_response_with_authority builds a response carrying one answer
 // + one authority record. Used to verify the Authority section
@@ -299,13 +251,15 @@ describe("AuthClient (UP-003)", () => {
             return resp;
         });
         try {
-            const c = new AuthClient({ servers: [server.addr], timeout_ms: 300 });
-            // With only one server, the inner ID-mismatch wraps into
-            // AuthAllServersFailedError. Both are observable.
+            const c = new AuthClient({ servers: [server.addr], timeout_ms: 150, udp_attempts: 1 });
+            // The mismatched reply is skipped (UP-022); with only one
+            // server the timeout wraps into AuthAllServersFailedError and
+            // still names the mismatch.
             const failure = c.query("example.com.", TYPE_A);
             await expect(failure).rejects.toBeInstanceOf(AuthAllServersFailedError);
             await failure.catch((err: AuthAllServersFailedError) => {
-                expect(err.cause).toBeInstanceOf(AuthIDMismatchError);
+                expect(err.cause).toBeInstanceOf(AuthUDPNoReplyError);
+                expect((err.cause as AuthUDPNoReplyError).stray[0]).toBeInstanceOf(AuthIDMismatchError);
             });
         } finally {
             server.close();

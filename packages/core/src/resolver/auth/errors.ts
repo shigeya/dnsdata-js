@@ -91,12 +91,35 @@ export class AuthTimeoutError extends AuthResolverError {
     }
 }
 
+// Returned when no UDP reply carrying the query's ID arrived after
+// every transmission to one server (UP-022). `stray` holds the last
+// rejected datagram of each kind seen while waiting (ID mismatch, then
+// too short), so a server that only sent mismatched replies is told
+// apart from one that sent nothing. Mirrors the dnsdata-go error that
+// joins the timeout with those rejections.
+export class AuthUDPNoReplyError extends AuthTimeoutError {
+    public readonly attempts: number;
+    public readonly stray: readonly AuthResolverError[];
+    public constructor(addr: string, timeout_ms: number, attempts: number, stray: readonly AuthResolverError[]) {
+        super('udp', addr, timeout_ms);
+        const seen = stray.map((e) => `; ${e.message}`).join('');
+        this.message = `auth: udp ${addr}: no reply after ${attempts} attempts of ${timeout_ms}ms${seen}`;
+        this.name = 'AuthUDPNoReplyError';
+        this.attempts = attempts;
+        this.stray = stray;
+    }
+}
+
 // Returned when the caller's AbortSignal fired before the query
-// completed.
+// completed. `cause` is the signal's reason (a `TimeoutError` from
+// `AbortSignal.timeout`, for example), as dnsdata-go wraps the
+// context's error.
 export class AuthAbortedError extends AuthResolverError {
-    public constructor() {
+    public readonly cause: unknown;
+    public constructor(cause?: unknown) {
         super('auth: aborted by caller');
         this.name = 'AuthAbortedError';
+        this.cause = cause;
     }
 }
 

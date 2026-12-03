@@ -83,11 +83,12 @@ const BOOL_FLAGS = new Set(['cd']);
 
 const DURATION_UNITS_MS: Record<string, number> = { ms: 1, s: 1000, m: 60_000, h: 3_600_000 };
 
-// Queries cfg.server directly: UDP, then TCP on truncation.
+// Queries cfg.server directly: UDP with the client's default
+// retransmissions, then TCP on truncation. cfg.timeout_ms bounds each
+// validation through the signal (see run), not each attempt.
 export function auth_resolver(cfg: Config): Resolver {
     const client = new AuthClient({
         servers: [cfg.server],
-        timeout_ms: cfg.timeout_ms,
         checking_disabled: cfg.cd,
     });
     return { query: client.resolve.bind(client) };

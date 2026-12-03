@@ -14,6 +14,57 @@ version?" question answerable at a glance.
 
 ## [Unreleased]
 
+The auth client retransmits over UDP, as dnsdata-go 0.13.0 (UP-022).
+Until now it sent one datagram per server and waited 5s; with a single
+server configured, one lost datagram failed the query. `timeout_ms` is
+now the wait for one attempt (default 2000) and `udp_attempts` the
+number of attempts per server (default 3); the query's `signal` bounds
+the whole query. To be released as 0.14.0 together with dnsdata-go,
+skipping 0.12 and 0.13.
+
+### Added
+
+- `AuthClientOptions.udp_attempts` and `AUTH_DEFAULT_UDP_ATTEMPTS` (3):
+  a query is sent over UDP up to that many times to one server before
+  the client moves to the next. Retransmissions reuse the socket and the
+  transaction ID, so a late reply to an earlier transmission is
+  accepted. Values below 1 mean 1. UP-022.
+- `AuthUDPNoReplyError` (a subclass of `AuthTimeoutError`): no reply
+  carrying the query's ID came from a server after every attempt.
+  `stray` lists the last rejected datagram of each kind seen
+  (`AuthIDMismatchError`, then `AuthResponseTooShortError`).
+- `AuthAbortedError.cause` is the signal's reason (a `TimeoutError` from
+  `AbortSignal.timeout`, for example).
+
+### Changed
+
+- `AuthClientOptions.timeout_ms` is the wait for one transport attempt
+  (one UDP transmission and its reply, or one TCP exchange), and
+  `AUTH_DEFAULT_TIMEOUT_MS` is 2000 (was 5000, the single UDP wait per
+  server). Without a signal one unresponsive server now takes up to
+  attempts × timeout (6s by default) before failover. A caller that
+  passed its whole budget as `timeout_ms` should pass it as the signal
+  (`AbortSignal.timeout`) instead, or the first attempt uses all of it.
+- The auth client skips UDP datagrams that are shorter than a DNS
+  header or carry another transaction ID and keeps reading until the
+  attempt's deadline, instead of failing the server on the first one.
+  When only such datagrams arrive, `AuthAllServersFailedError.cause` is
+  an `AuthUDPNoReplyError` naming them (it was the `AuthIDMismatchError`
+  / `AuthResponseTooShortError` itself).
+- The UDP socket is connected to the server, so the kernel drops
+  datagrams from other sources and an ICMP port unreachable fails the
+  server at once instead of after the timeout.
+- Once the signal has fired, no further server is tried; the error is
+  `AuthAbortedError` carrying the signal's reason, also when the abort
+  ends a dial or the TCP retry.
+- `UdpConnection.recv` takes an optional per-call timeout, and a
+  `UdpConnection` must keep its socket open after a `recv` timeout and
+  keep datagrams that arrive between `recv` calls. Custom `Dialer`s
+  written for the one-shot contract need the same change.
+- `dnsview` no longer passes `-timeout` to the auth client as the
+  per-attempt wait; `-timeout` bounds each validation as before, and
+  each query gets the client's default retransmissions.
+
 ## [0.11.1] — 2026-12-03
 
 A fix only; the 0.12.0 and 0.13.0 features of dnsdata-go (OPKEY

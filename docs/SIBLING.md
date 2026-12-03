@@ -94,7 +94,7 @@ mechanical. TS paths are relative to `packages/core/src/`:
 | `dnssec/anchors.go`                       | `dnssec/dnssec_key_loader.ts`, `dnssec/root_anchors.ts` | Root trust anchors |
 | `resolver/resolver.go`                    | `resolver/response.ts`               | `Response { records, ad, rcode }` (UP-009) |
 | `resolver/doh/`                           | `resolver/doh/`                      | RFC 8484 DoH client with provider failover (UP-007) |
-| `resolver/auth/`                          | `resolver/auth/`                     | UDP / TCP authoritative-DNS client with TC-fallback + failover (UP-003 / [#7](https://github.com/shigeya/dnsdata-js/issues/7)) |
+| `resolver/auth/`                          | `resolver/auth/`                     | UDP / TCP authoritative-DNS client with TC-fallback + failover (UP-003 / [#7](https://github.com/shigeya/dnsdata-js/issues/7)); UDP retransmission, `udp.go` → `client.ts` (UP-022) |
 | `resolver/dot/`                           | `resolver/dot/`                      | RFC 7858 DNS-over-TLS client, `DoTClient` (UP-019) |
 | `resolver/internal/stream/`               | `resolver/stream.ts`                 | Two-octet length framing on TCP / TLS and the Node socket reader, shared by auth and DoT (UP-019) |
 | `resolver/internal/message/`              | `resolver/message.ts`                | Response message → `ResolverResponse`, shared by auth, DoH and DoT (UP-019) |
