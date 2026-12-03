@@ -30,6 +30,13 @@ const ATTEMPT_TIMEOUT_MS = 250;
 // Node timers may fire a millisecond or so early against Date.now().
 const TIMER_SLACK_MS = 10;
 
+// Long enough for a loopback datagram in flight to reach the server.
+const IN_FLIGHT_WAIT_MS = 50;
+
+function sleep(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 const open: Array<{ close: () => void }> = [];
 
 afterEach(() => {
@@ -112,6 +119,8 @@ describe("AuthClient UDP retransmission (UP-022)", () => {
         const srv = await dropping(0);
         const err = await failure(retry_client(3, srv.addr, srv.addr).query("example.com.", TYPE_A, { signal: AbortSignal.abort() }));
         expect(err.cause).toBeInstanceOf(AuthAbortedError);
+        // Give a datagram already on its way time to arrive before counting.
+        await sleep(IN_FLIGHT_WAIT_MS);
         expect(srv.count()).toBe(0);
     });
 
@@ -202,17 +211,25 @@ describe("AuthClient stray datagrams (UP-022)", () => {
     });
 
     // A stray datagram does not restart the attempt's deadline. Strays
-    // at 0, 100 and 200ms would push a restarting wait to 450ms.
+    // at 0, 100 and 200ms answer the first transmission; the second is
+    // answered at once. The retransmission goes out at 250ms; a wait
+    // that restarted on each stray would send it at 450ms. A client that
+    // failed on the first stray does not succeed at all.
     it("does not restart the attempt's deadline for a stray datagram", async () => {
-        const srv = await serving((_n, query, reply) => {
+        const srv = await serving((n, query, reply) => {
+            if (n !== 1) {
+                reply(answer_a(query));
+                return;
+            }
             const stray = with_mismatched_id(answer_a(query));
             reply(stray);
             setTimeout(() => reply(stray), 100);
             setTimeout(() => reply(stray), 200);
         });
         const start = Date.now();
-        await failure(retry_client(1, srv.addr).query("example.com.", TYPE_A));
+        await retry_client(2, srv.addr).query("example.com.", TYPE_A);
         expect(Date.now() - start).toBeLessThan(ATTEMPT_TIMEOUT_MS + 150);
+        expect(srv.count()).toBe(2);
     });
 
     // When nothing but stray datagrams arrive, the timeout error still

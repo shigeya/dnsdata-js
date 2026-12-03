@@ -86,7 +86,11 @@ export function start_counting_udp_server(handler: UdpHandler): Promise<Counting
         socket.on('message', (msg, rinfo) => {
             const query = new Uint8Array(msg);
             if (query.length >= 2) ids.push((query[0] << 8) | query[1]);
-            handler(ids.length, query, (resp) => socket.send(resp, rinfo.port, rinfo.address));
+            // A delayed reply may come after the spec closed the server.
+            const reply = (resp: Uint8Array) => {
+                try { socket.send(resp, rinfo.port, rinfo.address); } catch { /* closed */ }
+            };
+            handler(ids.length, query, reply);
         });
         socket.once('listening', () => {
             const a = socket.address();
