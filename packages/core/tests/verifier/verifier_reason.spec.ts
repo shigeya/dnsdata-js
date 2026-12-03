@@ -34,6 +34,25 @@ function validate(c: ThreeLevelChain, qname: string, opts: Partial<VerifierOptio
     return new_verifier(c.resolver, c.root.ksk, opts).validate(qname, TYPE_A);
 }
 
+const ALIAS_TYPES = { CNAME: 5, DNAME: 39 } as const;
+
+// alias_target_setup puts an alias of rrtype at owner pointing at
+// target and answers qname/A with it. An empty or blank target cannot
+// be signed, so it is served without an RRSIG; the target check comes
+// before the signature check, so the verdict does not depend on it.
+// Ports dnsdata-go `aliasTargetSetup` (UF-010).
+function alias_target_setup(qname: string, owner: string, rrtype: keyof typeof ALIAS_TYPES, target: string): Setup {
+    return (c) => {
+        if (target.trim() === '') {
+            c.resolver.set(qname, TYPE_A, [new ResourceRecord(owner, TTL, 'IN', rrtype, target)]);
+            return { qname };
+        }
+        add_signed_rr(c.leaf.zone, owner, rrtype, target, c.leaf.ksk);
+        c.resolver.set(qname, TYPE_A, rrset_with_sigs(c.leaf.zone, owner, ALIAS_TYPES[rrtype]));
+        return { qname };
+    };
+}
+
 // tamper_rrsigs replaces the RRSIGs of the answer to (name, qtype) with
 // tampered copies.
 function tamper_rrsigs(c: ThreeLevelChain, name: string, qtype: number): void {
@@ -101,6 +120,18 @@ const cases: Array<[string, Setup, Verdict, ReasonCode, ErrorClass, string]> = [
         }
         return { qname: chain_name(0) };
     }, Verdict.Bogus, ReasonCode.AliasLimit, VerifierBogusError, chain_name(MAX_ALIAS_HOPS + 1)],
+    // UF-010: an empty, blank, or root CNAME / DNAME target is invalid,
+    // not chased as the root.
+    ['empty CNAME target', alias_target_setup('e.example.com.', 'e.example.com.', 'CNAME', ''),
+        Verdict.Bogus, ReasonCode.AliasTargetInvalid, VerifierBogusError, 'e.example.com.'],
+    ['blank CNAME target', alias_target_setup('b.example.com.', 'b.example.com.', 'CNAME', '  '),
+        Verdict.Bogus, ReasonCode.AliasTargetInvalid, VerifierBogusError, 'b.example.com.'],
+    ['CNAME to the root', alias_target_setup('r.example.com.', 'r.example.com.', 'CNAME', '.'),
+        Verdict.Bogus, ReasonCode.AliasTargetInvalid, VerifierBogusError, 'r.example.com.'],
+    ['empty DNAME target', alias_target_setup('x.e.example.com.', 'e.example.com.', 'DNAME', ''),
+        Verdict.Bogus, ReasonCode.AliasTargetInvalid, VerifierBogusError, 'e.example.com.'],
+    ['DNAME to the root', alias_target_setup('x.d.example.com.', 'd.example.com.', 'DNAME', '.'),
+        Verdict.Bogus, ReasonCode.AliasTargetInvalid, VerifierBogusError, 'd.example.com.'],
     ['wildcard without proof', (c) => {
         c.leaf.zone.add_rr_from_parts('foo.example.com.', TTL, 'IN', 'A', '192.0.2.99');
         const sig = c.leaf.zone.sign_rr('foo.example.com.', TTL, TYPE_A, c.leaf.ksk, INCEPTION, EXPIRE, 2);

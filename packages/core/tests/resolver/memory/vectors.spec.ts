@@ -29,6 +29,8 @@ interface VectorCase {
     qtype: number;
     clock: string;
     verdict: string;
+    // Optional: when present, Result.reasonCode must equal it.
+    reasonCode?: string;
 }
 
 function read(name: string): string {
@@ -53,8 +55,8 @@ describe('shared signed vectors (testdata/signed)', () => {
     const auth = loadAuthority();
     const anchors = loadAnchors();
 
-    it('has the nine cases', () => {
-        expect(cases).toHaveLength(9);
+    it('has the eleven cases', () => {
+        expect(cases).toHaveLength(11);
     });
 
     it('every expected verdict is a TS Verdict spelling', () => {
@@ -70,6 +72,7 @@ describe('shared signed vectors (testdata/signed)', () => {
         // The bogus reason rides along so a failure explains itself.
         expect(`${res.verdict} (${res.bogusReason ?? ''})`).toBe(
             `${c.verdict} (${c.verdict === Verdict.Bogus ? res.bogusReason ?? '' : ''})`);
+        if (c.reasonCode !== undefined) expect(res.reasonCode).toBe(c.reasonCode);
         // The validated answer rides along exactly when the verdict is Secure.
         expect(res.answer !== undefined).toBe(c.verdict === Verdict.Secure);
         if (res.answer) expect(res.answer.signatures.length).toBeGreaterThan(0);

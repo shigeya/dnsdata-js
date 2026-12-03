@@ -24,6 +24,8 @@ interface VectorCase {
     qtype: number;
     clock: string;
     verdict: string;
+    // Optional: when present, result.reasonCode must equal it.
+    reasonCode?: string;
 }
 
 interface Line {
@@ -122,6 +124,7 @@ describe('dnsview on the shared signed vectors', () => {
         const r = l.result as Result;
         expect(`${r.verdict} (${r.bogusReason ?? ''})`).toBe(
             `${c.verdict} (${c.verdict === Verdict.Bogus ? r.bogusReason ?? '' : ''})`);
+        if (c.reasonCode !== undefined) expect(r.reasonCode).toBe(c.reasonCode);
         expectVerdictFields(r);
     });
 });
