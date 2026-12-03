@@ -7,6 +7,8 @@
 // import cycle.
 
 import { compare_uint8arrays } from '../wire/dns_wire_util';
+import { split_labels, unescape_label } from '../wire/escape';
+import { DNSWireBadEscapeError } from '../dns_exception';
 
 // compare_canonical_names compares a and b in DNSSEC canonical name
 // order (RFC 4034 §6.1): labels compared right to left, case-folded to
@@ -22,11 +24,27 @@ export function compare_canonical_names(a: string, b: string): number {
     return compare_values(la.length, lb.length);
 }
 
-// canonical_labels lower-cases name and splits it into labels, left-most
-// first. The root yields no labels.
+// canonical_labels splits name into its labels, left-most first, each as
+// its octets (escapes read, UF-014) with ASCII letters lower-cased, which
+// RFC 4034 §6.1 compares. The root yields no labels. A label whose
+// escape is malformed is compared as written.
 function canonical_labels(name: string): string[] {
-    const trimmed = (name.endsWith('.') ? name.slice(0, -1) : name).toLowerCase();
-    return trimmed === '' ? [] : trimmed.split('.');
+    return split_labels(name).map((l) => ascii_lower(unescape_or_keep(l)));
+}
+
+function unescape_or_keep(label: string): string {
+    try {
+        return unescape_label(label);
+    } catch (e: unknown) {
+        if (e instanceof DNSWireBadEscapeError) return label;
+        throw e;
+    }
+}
+
+// ascii_lower lower-cases the ASCII letters of s and leaves every other
+// code unit as it is (toLowerCase would rewrite octets above 0x7f).
+function ascii_lower(s: string): string {
+    return s.replace(/[A-Z]/g, (c) => c.toLowerCase());
 }
 
 function compare_values<T extends string | number>(a: T, b: T): number {

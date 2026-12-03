@@ -30,6 +30,27 @@ describe('compare_canonical_names', () => {
         }
     });
 
+    // UF-014: the same order with the octets written as the RFC writes
+    // them, \001 and \200, and with an escaped dot inside a label
+    // (a\.b.example. is the label "a.b" under example., so it sorts
+    // before b.example.). Same cases as dnsdata-go
+    // TestCompareCanonicalNames_Escapes.
+    it('reads escapes in the RFC 4034 §6.1 ordering', () => {
+        const ordered = [
+            'a\\.b.example.',
+            'b.example.',
+            'z.example.',
+            '\\001.z.example.',
+            '*.z.example.',
+            '\\200.z.example.',
+        ];
+        for (let i = 0; i + 1 < ordered.length; i++) {
+            expect(compare_canonical_names(ordered[i], ordered[i + 1])).toBeLessThan(0);
+        }
+        expect(label_count('a\\.b.example.')).toBe(2);
+        expect(last_n_labels('x.a\\.b.example.', 2)).toBe('a\\.b.example.');
+    });
+
     it('returns 0 for equal names ignoring case and trailing dot', () => {
         expect(compare_canonical_names('Com.', 'com')).toBe(0);
         expect(compare_canonical_names('example.COM.', 'EXAMPLE.com')).toBe(0);

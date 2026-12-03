@@ -32,6 +32,18 @@ version?" question answerable at a glance.
 - `default_providers()`, and with it a `DoHClient` without
   `providers`, tries Cloudflare, then Google, then Quad9, the order of
   dnsdata-go (UF-018); it was Google first.
+- Domain names are presented and read with the RFC 1035 §5.1 escapes
+  (UF-014, as dnsdata-go): a label octet `.` or `\` is written `\.` or
+  `\\`, and an octet outside 0x21–0x7e (white space, control octets,
+  0x80–0xff, which were U+0080–U+00FF characters before) as `\DDD`; the
+  name encoders, the strict zone reader and the label helpers read `\X`
+  and `\DDD`, count label lengths in octets, and only a dot that is not
+  escaped ends a label. So every name survives decode → encode, and
+  canonical order compares the octets. Presentation strings and
+  `Result` JSON values change for names that hold such octets only (no
+  shared vector does); a `\` in a name passed in now starts an escape.
+  New `split_labels`, `unescape_label`, `is_fully_qualified`,
+  `escape_label` and `DNSWireBadEscapeError`.
 
 ### Fixed
 

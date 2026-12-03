@@ -3,16 +3,18 @@
 // wildcardOf / nextCloser). Every name here is normalized: lower-cased
 // and fully qualified.
 
+import { is_fully_qualified, split_labels } from '../../wire/escape';
+
 // normalize lower-cases name and makes it fully qualified.
 export function normalize(name: string): string {
     const trimmed = name.trim().toLowerCase();
-    return trimmed.endsWith('.') ? trimmed : trimmed + '.';
+    return is_fully_qualified(trimmed) ? trimmed : trimmed + '.';
 }
 
-// labels returns name's labels, left-most first; the root has none.
+// labels returns name's labels, left-most first; the root has none. An
+// escaped dot stays in its label (UF-014).
 export function labels(name: string): string[] {
-    const trimmed = name.endsWith('.') ? name.slice(0, -1) : name;
-    return trimmed === '' ? [] : trimmed.split('.');
+    return split_labels(name);
 }
 
 // is_at_or_below reports whether name equals ancestor or descends from

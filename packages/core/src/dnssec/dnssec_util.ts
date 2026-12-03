@@ -11,6 +11,7 @@
 // "com" compare equal, and both "" and "." represent the root.
 
 import { compare_canonical_names as zone_compare_canonical_names } from '../zone/canonical';
+import { split_labels } from '../wire/escape';
 
 // CompareCanonicalNames returns -1 / 0 / 1 when a sorts before, equal
 // to, or after b in canonical-name order.
@@ -57,13 +58,11 @@ export function last_n_labels(name: string, n: number): string {
     return labels.slice(labels.length - n).join('.') + '.';
 }
 
-// canon_labels splits name on "." after lower-casing and trimming the
-// trailing root dot, returning labels left-to-right. An empty name or
-// bare "." returns an empty array.
+// canon_labels lower-cases name and splits it into its labels, left-most
+// first, at the dots that are not escaped (split_labels, UF-014). An
+// empty name or bare "." returns an empty array.
 function canon_labels(name: string): string[] {
-    const cleaned = strip_trailing_dot(name).toLowerCase();
-    if (cleaned === '') return [];
-    return cleaned.split('.');
+    return split_labels(name.toLowerCase());
 }
 
 function strip_trailing_dot(s: string): string {

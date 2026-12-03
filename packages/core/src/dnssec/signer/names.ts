@@ -2,11 +2,12 @@
 // `dnssec/signer/nsec.go` labelsOf / isAtOrBelow / sameName and
 // `sign.go` rrsigLabels).
 
+import { split_labels } from '../../wire/escape';
+
 // labels_of returns name's labels, lower-cased, right-most last; the
-// root has none.
+// root has none. An escaped dot stays in its label (UF-014).
 export function labels_of(name: string): string[] {
-    const trimmed = (name.endsWith('.') ? name.slice(0, -1) : name).toLowerCase();
-    return trimmed === '' ? [] : trimmed.split('.');
+    return split_labels(name.toLowerCase());
 }
 
 // is_at_or_below reports whether name equals ancestor or is a

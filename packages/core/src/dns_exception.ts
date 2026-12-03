@@ -56,6 +56,15 @@ export class DNSWireError extends CustomError {
     }
 };
 
+// A backslash escape in a name that RFC 1035 §5.1 does not allow: a
+// backslash at the end, or a \DDD that is not three decimal digits or is
+// above 255 (UF-014). Mirrors dnsdata-go `wire.ErrBadEscape`.
+export class DNSWireBadEscapeError extends DNSWireError {
+    public constructor(message? : string) {
+        super(message);
+    }
+};
+
 // RFC 1035 §4.1.4 compression-pointer cycle. Surfaces when a pointer
 // chain in parse_domain_name revisits an offset it has already
 // traversed, or when the hop cap is exceeded on pathological input.

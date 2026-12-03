@@ -11,6 +11,7 @@ import { DNSKey, DNSRR_DS } from '../dnssec/dnssec_rr';
 import { RRSig } from '../dnssec/rrsig';
 import { StringToRRType } from '../types/dns_type_table';
 import { equal_canonical_names } from '../dnssec/dnssec_util';
+import { split_labels } from '../wire/escape';
 import { Verdict, MAX_ALIAS_HOPS, combine_verdicts } from './verdict';
 import { DSSummary, HopOutcome, KeySummary, Result, SigCheck, ZoneStep } from './result';
 import { SigStatus, verifiable_algorithm } from '../dnssec/sigcheck';
@@ -510,8 +511,7 @@ function match_ksks_with_anchors(v: Verifier, rootZone: DNSSecZone): DNSKey[] {
 export function descendant_zones(qname: string): string[] {
     qname = normalize_qname(qname);
     if (qname === '.') return [];
-    const trimmed = qname.endsWith('.') ? qname.slice(0, -1) : qname;
-    const labels = trimmed.split('.');
+    const labels = split_labels(qname); // escaped dots stay in their label (UF-014)
     const out: string[] = [];
     for (let i = labels.length - 1; i >= 0; i--) {
         out.push(labels.slice(i).join('.') + '.');

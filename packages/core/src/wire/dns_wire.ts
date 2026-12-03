@@ -6,6 +6,7 @@ import {
     DNSWirePointerLoopError,
     DNSWirePointerForwardError,
 } from '../dns_exception';
+import { escape_label, unescape_at } from './escape';
 
 // RFC 1035 §2.3.4 size limits.
 const MAX_LABEL_LENGTH = 63;
@@ -33,44 +34,49 @@ export function domain_name2wire_preserve_case(domain_name: string): Uint8Array 
     return encode_domain_name(domain_name, (c) => c);
 }
 
-// encode_domain_name is the shared encoder; fold maps each label byte.
+// encode_domain_name is the shared encoder; fold maps each label octet.
+// A backslash starts an RFC 1035 §5.1 escape (\X or \DDD, UF-014); only
+// a dot that is not escaped ends a label, and the label length counts
+// octets.
 function encode_domain_name(domain_name: string, fold: (c: number) => number): Uint8Array {
     const bytes: number[] = [];
     const d = domain_name;
     const l = d.length;
 
-    for (let i = 0, j = 0; i < l;) {
-        for (j = i; j < l && d[j] != '.'; ++j) {
-            ;
+    for (let i = 0; i < l;) {
+        const start = i;
+        const label: number[] = [];
+        while (i < l && d[i] !== '.') {
+            if (d[i] === '\\') {
+                const { octet, next } = unescape_at(d, i);
+                label.push(fold(octet));
+                i = next;
+            } else {
+                label.push(fold(d.charCodeAt(i)));
+                i++;
+            }
         }
 
-        if (j - i != 0) { // if there is text to copy
-            const labelLen = j - i;
+        if (label.length !== 0) {
             // RFC 1035 §2.3.4: labels are <= 63 octets. Writing a longer
             // length octet would silently corrupt the wire (low 8 bits) and
             // may collide with the 0xC0 compression-pointer prefix.
-            if (labelLen > MAX_LABEL_LENGTH) {
+            if (label.length > MAX_LABEL_LENGTH) {
                 throw new DNSWireError(
-                    `label too long: ${labelLen} octets (max ${MAX_LABEL_LENGTH}) in "${domain_name}"`,
+                    `label too long: ${label.length} octets (max ${MAX_LABEL_LENGTH}) in "${domain_name}"`,
                 );
             }
-            bytes.push(labelLen); // length
-            for (let k = i; k < j; k++) {
-                bytes.push(fold(d.charCodeAt(k)));
-            }
-        } else if (j < l && i !== 0) {
+            bytes.push(label.length, ...label);
+        } else if (i < l && start !== 0) {
             // An empty label mid-name (e.g. "a..b") is invalid.
             throw new DNSWireError(`empty label in "${domain_name}"`);
         }
 
-        if (j < l) {
-            i = j + 1;
-            if (i == l) {
+        if (i < l) { // consumed a dot
+            i++;
+            if (i === l) { // trailing dot → absolute name
                 bytes.push(0x00);
             }
-        }
-        else {
-            i = j;
         }
     }
 
@@ -179,11 +185,7 @@ export function parse_domain_name(msg: Uint8Array, offset: number): ParsedDomain
         if (pos + length > msg.length) {
             throw new DNSWireError(`truncated: label of ${length} octets at offset ${pos}`);
         }
-        let label = '';
-        for (let k = 0; k < length; k++) {
-            label += String.fromCharCode(msg[pos + k]);
-        }
-        labels.push(label);
+        labels.push(escape_label(msg.subarray(pos, pos + length))); // RFC 1035 §5.1 escapes (UF-014)
         pos += length;
     }
 }
@@ -316,9 +318,7 @@ export function wire2domain_name(wire: Uint8Array): string {
                 x += ".";
             }
             ++i;
-            for (let k = 0; k < s; k++) {
-                x += String.fromCharCode(wire[i + k]);
-            }
+            x += escape_label(wire.subarray(i, i + s)); // RFC 1035 §5.1 escapes (UF-014)
             i += s;
         }
         else { // terminal dot

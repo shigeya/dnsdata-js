@@ -5,6 +5,7 @@ import { DNSSecZone } from '../dnssec/dnssec_zone';
 import { DNSRR_NSEC3 } from '../dnssec/dnssec_rr';
 import { StringToRRType } from '../types/dns_type_table';
 import { equal_canonical_names, label_count } from '../dnssec/dnssec_util';
+import { split_labels } from '../wire/escape';
 import {
     NsecCandidate,
     Nsec3Candidate,
@@ -196,8 +197,7 @@ export function closest_encloser_nsec(qname: string, owner: string, next: string
 export function ancestors_of(qname: string): string[] {
     const normalized = normalize_qname(qname);
     if (normalized === '.') return ['.'];
-    const trimmed = normalized.slice(0, -1);
-    const labels = trimmed.split('.');
+    const labels = split_labels(normalized); // escaped dots stay in their label (UF-014)
     const out: string[] = [];
     for (let i = 0; i < labels.length; i++) {
         out.push(labels.slice(i).join('.') + '.');
@@ -238,9 +238,7 @@ export function longest_common_ancestor(a: string, b: string): string {
 }
 
 export function canon_labels_trim(name: string): string[] {
-    const cleaned = (name.endsWith('.') ? name.slice(0, -1) : name).toLowerCase();
-    if (cleaned === '') return [];
-    return cleaned.split('.');
+    return split_labels(name.toLowerCase()); // UF-014
 }
 
 // prove_no_data attempts to prove from z that no rrset of qtype is

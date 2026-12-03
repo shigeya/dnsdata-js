@@ -6,6 +6,7 @@
 // on it without an import cycle.
 
 import { domain_name2wire } from '../wire/dns_wire';
+import { is_fully_qualified, split_labels } from '../wire/escape';
 import { WireBuilder } from '../wire/dns_wire_util';
 import { StringToRRType, StringToRRClass, RRTypeName } from '../types/dns_type_table';
 import {
@@ -179,7 +180,7 @@ class StrictState {
     // it encodes.
     private qualify(token: string): string {
         const name = this.absolute(token);
-        if (name !== '.' && name.slice(0, -1).split('.').includes('')) {
+        if (name !== '.' && split_labels(name).includes('')) { // UF-014
             throw new DNSZonePresentationFormatError(`owner "${name}" has an empty label`);
         }
         try {
@@ -197,7 +198,7 @@ class StrictState {
             }
             return this.origin;
         }
-        if (token.endsWith('.')) return token;
+        if (is_fully_qualified(token)) return token; // `a\.` is relative (UF-014)
         if (this.origin === '') {
             throw new DNSZonePresentationFormatError(`relative owner "${token}" without $ORIGIN`);
         }
