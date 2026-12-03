@@ -68,7 +68,7 @@ function extract_xml_field(block: string, tag: string): string | null {
 // fetch_and_update_root_anchors fetches IANA's root-anchors.xml, runs
 // a DoH DNSKEY lookup against the root, and rewrites the on-disk
 // anchor file. Providers default to DoHClient's built-in list
-// (Google → Cloudflare → Quad9).
+// (Cloudflare → Google → Quad9).
 export async function fetch_and_update_root_anchors(providers?: readonly string[]): Promise<void> {
     console.error('Fetching root-anchors.xml from IANA...');
     const xml = await https_get('https://data.iana.org/root-anchors/root-anchors.xml');

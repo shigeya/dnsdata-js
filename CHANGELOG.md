@@ -29,6 +29,9 @@ version?" question answerable at a glance.
   without digest are rejected with `DNSZonePresentationFormatError`
   (UF-013, as dnsdata-go): before, `257 3 13 ` encoded to the four
   fixed octets. An empty key or digest has no use.
+- `default_providers()`, and with it a `DoHClient` without
+  `providers`, tries Cloudflare, then Google, then Quad9, the order of
+  dnsdata-go (UF-018); it was Google first.
 
 ### Fixed
 

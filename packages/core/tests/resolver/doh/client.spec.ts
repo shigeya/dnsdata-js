@@ -9,6 +9,9 @@ import * as http from 'http';
 import { AddressInfo } from 'net';
 import {
     DoHClient,
+    DEFAULT_CLOUDFLARE,
+    DEFAULT_GOOGLE,
+    DEFAULT_QUAD9,
     DOH_MEDIA_TYPE,
     default_providers,
 } from '../../../src/resolver/doh/client';
@@ -200,6 +203,11 @@ describe('DoHClient transport', () => {
         expect(err).toBeInstanceOf(DoHAllProvidersFailedError);
         expect((err as DoHAllProvidersFailedError).cause).toBeInstanceOf(DoHTransportError);
         expect(elapsed).toBeLessThan(500);
+    });
+
+    // UF-018: the same order as dnsdata-go's DefaultProviders.
+    test('default_providers lists Cloudflare, Google, then Quad9', () => {
+        expect(default_providers()).toEqual([DEFAULT_CLOUDFLARE, DEFAULT_GOOGLE, DEFAULT_QUAD9]);
     });
 
     test('default_providers returns a fresh copy', () => {

@@ -9,7 +9,7 @@
 // query builder from dns_wire so that DoH and plain UDP/TCP DNS share
 // the same query shape.
 //
-// Default providers (Google → Cloudflare → Quad9) are exposed as
+// Default providers (Cloudflare → Google → Quad9) are exposed as
 // constants and are used when [DoHClient] is constructed without an
 // explicit providers list.
 //
@@ -47,11 +47,11 @@ export const DOH_DEFAULT_TIMEOUT_MS = 10_000;
 const DOH_MAX_RESPONSE_BYTES = 64 * 1024;
 
 // DefaultProviders returns a fresh copy of the default provider list
-// (Google → Cloudflare → Quad9). Each call yields an independent
-// array so the caller may freely mutate the result, matching
-// dnsdata-go's `DefaultProviders()` semantics.
+// (Cloudflare → Google → Quad9, dnsdata-go's order; UF-018). Each call
+// yields an independent array so the caller may freely mutate the
+// result, matching dnsdata-go's `DefaultProviders()` semantics.
 export function default_providers(): string[] {
-    return [DEFAULT_GOOGLE, DEFAULT_CLOUDFLARE, DEFAULT_QUAD9];
+    return [DEFAULT_CLOUDFLARE, DEFAULT_GOOGLE, DEFAULT_QUAD9];
 }
 
 // fetch_fn is the minimum subset of the `fetch` API the DoH client
@@ -62,7 +62,7 @@ export type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
 
 export interface DoHClientOptions {
     // Provider URLs to try in registration order. An empty / omitted
-    // list is normalised to the default set (Google → Cloudflare → Quad9).
+    // list is normalised to the default set (Cloudflare → Google → Quad9).
     providers?: readonly string[];
 
     // Per-request timeout in milliseconds. Default 10000. Applied via
