@@ -183,12 +183,20 @@ export interface WildcardInfo {
 // the per-hop classification — useful for callers that want to know
 // which hop introduced the worst-of contribution to the overall
 // verdict.
+//
+// `wildcard` is set when this hop's CNAME or DNAME record was
+// synthesised from a wildcard (RFC 4592 §3.3.3), detected and proven as
+// for Result.wildcard, which describes only the terminal answer. A
+// synthesised alias record whose next-closer name is not proven absent
+// makes the hop Bogus (ReasonCode.WildcardProofMissing) and is not
+// followed.
 export interface AliasStep {
-    type:    'cname' | 'dname';
-    from:    string;
-    target:  string;
-    zone:    string;
-    verdict: Verdict;
+    type:      'cname' | 'dname';
+    from:      string;
+    target:    string;
+    zone:      string;
+    verdict:   Verdict;
+    wildcard?: WildcardInfo;
 }
 
 // HopOutcome is the inner result of one validate_one_hop call.

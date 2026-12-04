@@ -54,13 +54,43 @@ describe('memory authority: alias answers', () => {
         expect(find(resp.records, 'www.old.example.test.', T('RRSIG'))).toBeUndefined();
     });
 
+    // The last column is the alias hop's wildcard source ('' for none).
     it.each([
-        ['wildcard CNAME for another type', 'x.sub.wc.example.test.', 'cname x.sub.wc.example.test. www.example.test.'],
-        ['DNAME with the synthesised CNAME', 'www.old.example.test.', 'dname old.example.test. www.new.example.test.'],
-    ])('validates %s', async (_name, qname, hop) => {
+        ['wildcard CNAME for another type', 'x.sub.wc.example.test.', 'cname x.sub.wc.example.test. www.example.test.',
+            '*.wc.example.test.'],
+        ['DNAME with the synthesised CNAME', 'www.old.example.test.', 'dname old.example.test. www.new.example.test.', ''],
+    ])('validates %s', async (_name, qname, hop, wildcard) => {
         const res = await newVerifier(h, a, now).validate(qname, T('TXT'));
         expect(`${res.verdict} ${res.bogusReason ?? ''}`.trim()).toBe(Verdict.Secure);
         expect(res.aliases?.map((s) => `${s.type} ${s.from} ${s.target}`)).toEqual([hop]);
+        const mark = res.aliases?.[0]?.wildcard;
+        expect(mark?.source ?? '').toBe(wildcard);
+        if (mark) expect(mark.proofReason).not.toBe('');
+        // The terminal answer is not synthesised.
+        expect(res.wildcard).toBeUndefined();
+    });
+});
+
+// withoutNSEC is z without its NSEC records and their signatures.
+function withoutNSEC(z: Zone): Zone {
+    const kept = z.print_canonical().split('\n').filter((line) => {
+        const f = line.trim().split(/\s+/);
+        return !(f.length >= 5 && (f[3] === 'NSEC' || (f[3] === 'RRSIG' && f[4] === 'NSEC')));
+    });
+    return readZone(kept.join('\n') + '\n');
+}
+
+// RFC 4035 §5.3.4 applies to an alias record as to a terminal answer: a
+// CNAME synthesised from a wildcard without the proof that the next
+// closer name does not exist could be a replayed wildcard, so the hop is
+// Bogus and not followed.
+describe('verifier: wildcard alias without its proof', () => {
+    it('is Bogus with wildcard-proof-missing', async () => {
+        const h = buildHierarchy();
+        const v = newVerifier(h, newAuthority(h, withoutNSEC(aliasLeaf(h))), now);
+        const res = await v.validate('x.sub.wc.example.test.', T('TXT'));
+        expect(`${res.verdict} ${res.reasonCode ?? ''}`).toBe(`${Verdict.Bogus} wildcard-proof-missing`);
+        expect(res.aliases ?? []).toEqual([]);
     });
 });
 

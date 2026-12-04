@@ -5,11 +5,12 @@ import { DNSSecZone, KeyVerifyMode } from '../dnssec/dnssec_zone';
 import { StringToRRType } from '../types/dns_type_table';
 import { equal_canonical_names } from '../dnssec/dnssec_util';
 import { Verdict } from './verdict';
-import { HopOutcome, Result } from './result';
+import { AliasStep, HopOutcome, Result, WildcardInfo } from './result';
 import { ReasonCode, bogus_outcome, check_rrset } from './reason';
 import { add_zone_sigs } from './sigcheck';
 import { type Verifier, normalize_qname } from './verifier';
 import { ancestors_of, canon_labels_trim } from './leaf_negative';
+import { proven_wildcard } from './wildcard';
 
 const TYPE_CNAME = StringToRRType('CNAME');
 const TYPE_DNAME = StringToRRType('DNAME');
@@ -35,16 +36,17 @@ export function try_cname(v: Verifier, currentZone: DNSSecZone, currentName: str
     if (!check.ok) {
         return bogus_outcome(currentName, `RRSIG over ${qname}/CNAME did not verify`, check.code);
     }
-    return {
-        verdict: Verdict.Secure,
-        alias: {
-            type:   'cname',
-            from:   qname,
-            target,
-            zone:   currentName,
-            verdict: Verdict.Secure,
-        },
-    };
+    const wc = proven_wildcard(currentZone, currentName, qname, TYPE_CNAME);
+    if (wc.bogus) return wc.bogus;
+    return alias_hop('cname', qname, target, currentName, wc.wildcard);
+}
+
+// alias_hop is a Secure hop from `from` to `target`, carrying the
+// wildcard the alias record was synthesised from, if any.
+function alias_hop(type: AliasStep['type'], from: string, target: string, zone: string,
+                   wildcard: WildcardInfo | undefined): HopOutcome {
+    const alias: AliasStep = { type, from, target, zone, verdict: Verdict.Secure };
+    return { verdict: Verdict.Secure, alias: wildcard ? { ...alias, wildcard } : alias };
 }
 
 // try_dname looks for a DNAME at any proper ancestor of qname.
@@ -72,21 +74,14 @@ export function try_dname(v: Verifier, currentZone: DNSSecZone, currentName: str
         if (!check.ok) {
             return bogus_outcome(currentName, `RRSIG over ${anc}/DNAME did not verify`, check.code);
         }
+        const wc = proven_wildcard(currentZone, currentName, anc, TYPE_DNAME);
+        if (wc.bogus) return wc.bogus;
         const synth = synthesise_dname_target(qname, anc, target);
         if (synth === '') {
             return bogus_outcome(anc, `DNAME at ${anc} could not synthesise target for ${qname}`,
                 ReasonCode.AliasTargetInvalid);
         }
-        return {
-            verdict: Verdict.Secure,
-            alias: {
-                type:   'dname',
-                from:   anc,
-                target: synth,
-                zone:   currentName,
-                verdict: Verdict.Secure,
-            },
-        };
+        return alias_hop('dname', anc, synth, currentName, wc.wildcard);
     }
     return null;
 }

@@ -178,7 +178,9 @@ Idiom mapping applied:
     NSEC3 records proved it).
 4b. `Result.aliases` lists every CNAME / DNAME hop followed before the
     terminal name, each with the zone that signed it and its own
-    verdict; the overall verdict is the worst of the hops (UP-005).
+    verdict; the overall verdict is the worst of the hops (UP-005). A
+    hop whose alias record was synthesised from a wildcard carries it
+    in `AliasStep.wildcard`, proven as in 4c (UP-024).
 4c. `Result.wildcard` is set when the positive answer was synthesised
     from a wildcard, with the wildcard owner, closest encloser and next
     closer whose non-existence was proven; the verdict stays

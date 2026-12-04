@@ -5,14 +5,42 @@ import { DNSSecZone } from '../dnssec/dnssec_zone';
 import { DNSRR_NSEC3 } from '../dnssec/dnssec_rr';
 import { StringToRRType } from '../types/dns_type_table';
 import { label_count, last_n_labels } from '../dnssec/dnssec_util';
-import { WildcardInfo } from './result';
+import { HopOutcome, WildcardInfo } from './result';
 import {
     nsec_candidates,
     nsec3_candidates,
 } from './negative';
+import { ReasonCode, bogus_outcome } from './reason';
 
 const TYPE_NSEC  = StringToRRType('NSEC');
 const TYPE_NSEC3 = StringToRRType('NSEC3');
+
+// WildcardCheck is the outcome of proven_wildcard: neither field for an
+// rrset that was not synthesised, wildcard for one that was and is
+// proven, bogus when the proof is missing.
+export interface WildcardCheck {
+    readonly wildcard?: WildcardInfo;
+    readonly bogus?: HopOutcome;
+}
+
+// proven_wildcard checks the verified (owner, rrtype) rrset of z, the
+// zone named zone_name, for wildcard synthesis, and proves the
+// next-closer name absent when it was synthesised (RFC 4035 §5.3.4);
+// without the proof the outcome is Bogus with WildcardProofMissing.
+// The terminal answer and each alias hop go through it.
+export function proven_wildcard(z: DNSSecZone, zone_name: string, owner: string, rrtype: number): WildcardCheck {
+    const wc = detect_wildcard(z, owner, rrtype);
+    if (!wc) return {};
+    const proof = prove_qname_non_existence(z, wc.nextCloser);
+    if (!proof) {
+        return {
+            bogus: bogus_outcome(zone_name,
+                `wildcard synthesis at ${wc.source} lacks non-existence proof for ${wc.nextCloser}`,
+                ReasonCode.WildcardProofMissing),
+        };
+    }
+    return { wildcard: { ...wc, proofReason: proof } };
+}
 
 // detect_wildcard reports whether the (qname, qtype) rrset in z was
 // produced by wildcard expansion, by comparing the covering RRSIG's

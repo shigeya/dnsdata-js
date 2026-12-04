@@ -31,6 +31,10 @@ interface VectorCase {
     verdict: string;
     // Optional: when present, Result.reasonCode must equal it.
     reasonCode?: string;
+    // Optional: the source of Result.wildcard ('' for none).
+    wildcard?: string;
+    // Optional: the source of each alias hop's wildcard, in order ('' for none).
+    aliasWildcards?: string[];
 }
 
 function read(name: string): string {
@@ -55,8 +59,8 @@ describe('shared signed vectors (testdata/signed)', () => {
     const auth = loadAuthority();
     const anchors = loadAnchors();
 
-    it('has the eleven cases', () => {
-        expect(cases).toHaveLength(11);
+    it('has the thirteen cases', () => {
+        expect(cases).toHaveLength(13);
     });
 
     it('every expected verdict is a TS Verdict spelling', () => {
@@ -73,6 +77,10 @@ describe('shared signed vectors (testdata/signed)', () => {
         expect(`${res.verdict} (${res.bogusReason ?? ''})`).toBe(
             `${c.verdict} (${c.verdict === Verdict.Bogus ? res.bogusReason ?? '' : ''})`);
         if (c.reasonCode !== undefined) expect(res.reasonCode).toBe(c.reasonCode);
+        if (c.wildcard !== undefined) expect(res.wildcard?.source ?? '').toBe(c.wildcard);
+        if (c.aliasWildcards !== undefined) {
+            expect((res.aliases ?? []).map((a) => a.wildcard?.source ?? '')).toEqual(c.aliasWildcards);
+        }
         // The validated answer rides along exactly when the verdict is Secure.
         expect(res.answer !== undefined).toBe(c.verdict === Verdict.Secure);
         if (res.answer) expect(res.answer.signatures.length).toBeGreaterThan(0);

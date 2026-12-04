@@ -46,6 +46,8 @@ www    A   192.0.2.10
 www    TXT "hello"
 key    TYPE65400 \\# 35 030101000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
 *.wild A   192.0.2.20
+*.wc   CNAME www.example.test.
+*.wcw  CNAME y.wild.example.test.
 alias  CNAME www.example.test.
 `;
 

@@ -12,6 +12,26 @@ co-developed under the model described in
 "is your TS verifier as featureful as the Go one of the same
 version?" question answerable at a glance.
 
+## [Unreleased]
+
+### Added
+
+- `AliasStep.wildcard?: WildcardInfo`: a CNAME or DNAME hop whose
+  record was synthesised from a wildcard carries the same `WildcardInfo`
+  as `Result.wildcard`, which still describes only the terminal answer
+  (dnsdata-go UP-024). Same in dnsdata-go and dnsdata-rs.
+- Shared vectors (`tests/testdata/signed/`, copied from dnsdata-go): the
+  wildcard CNAMEs `*.wc` and `*.wcw`, two cases for them, and the
+  optional case keys `wildcard` and `aliasWildcards`.
+
+### Fixed
+
+- A CNAME or DNAME synthesised from a wildcard now needs the proof that
+  the next closer name does not exist, as a wildcard answer always has
+  (RFC 4035 §5.3.4); without it the hop is Bogus with
+  `wildcard-proof-missing` and is not followed. It was followed as
+  Secure.
+
 ## [0.15.0] — 2026-12-03
 
 Released together with dnsdata-go 0.15.0 and the first release of

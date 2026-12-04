@@ -27,6 +27,8 @@ const VERDICT_CASES: ReadonlyArray<readonly [string, string, number, Verdict]> =
     ['wildcard without the type', 'x.wild.example.test.', T('TXT'), Verdict.SecureNoData],
     ['empty non-terminal', 'wild.example.test.', T('A'), Verdict.SecureNoData],
     ['CNAME followed', 'alias.example.test.', T('A'), Verdict.Secure],
+    ['wildcard CNAME followed', 'x.wc.example.test.', T('A'), Verdict.Secure],
+    ['wildcard CNAME to a wildcard', 'x.wcw.example.test.', T('A'), Verdict.Secure],
     ['unsigned delegation', 'www.insecure.test.', T('A'), Verdict.Insecure],
 ];
 
@@ -37,6 +39,7 @@ const VERDICT_CASES: ReadonlyArray<readonly [string, string, number, Verdict]> =
 const OPT_OUT_INSECURE = [
     'name does not exist', 'name does not exist in the parent',
     'wildcard expansion', 'wildcard without the type',
+    'wildcard CNAME followed', 'wildcard CNAME to a wildcard',
 ];
 
 // verdictCases returns VERDICT_CASES, with the insecure ones turned

@@ -33,7 +33,7 @@ import {
 import { try_cname, try_dname } from './alias';
 import { prove_no_ds } from './negative';
 import { ancestors_of, prove_no_data, prove_nx_domain } from './leaf_negative';
-import { detect_wildcard, prove_qname_non_existence } from './wildcard';
+import { proven_wildcard } from './wildcard';
 import { build_answer } from './answer';
 import { ReasonCode, bogus_outcome, check_rrset } from './reason';
 
@@ -333,20 +333,9 @@ async function resolve_leaf(v: Verifier, currentZone: DNSSecZone, currentName: s
         // a proof that the next-closer name does not exist —
         // otherwise the wildcard rrset could be replayed at a name
         // that actually has its own rrset.
-        const wc = detect_wildcard(currentZone, qname, qtype);
-        if (wc) {
-            const proof = prove_qname_non_existence(currentZone, wc.nextCloser);
-            if (!proof) {
-                return bogus_outcome(currentName,
-                    `wildcard synthesis at ${wc.source} lacks non-existence proof for ${wc.nextCloser}`,
-                    ReasonCode.WildcardProofMissing);
-            }
-            return {
-                verdict: Verdict.Secure,
-                wildcard: { ...wc, proofReason: proof },
-                answer,
-            };
-        }
+        const wc = proven_wildcard(currentZone, currentName, qname, qtype);
+        if (wc.bogus) return wc.bogus;
+        if (wc.wildcard) return { verdict: Verdict.Secure, wildcard: wc.wildcard, answer };
         return { verdict: Verdict.Secure, answer };
     }
 
