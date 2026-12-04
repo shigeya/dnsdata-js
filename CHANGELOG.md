@@ -12,7 +12,13 @@ co-developed under the model described in
 "is your TS verifier as featureful as the Go one of the same
 version?" question answerable at a glance.
 
-## [Unreleased]
+## [0.16.0] — 2026-12-04
+
+Released together with dnsdata-go and dnsdata-rs 0.16.0. A CNAME or
+DNAME hop synthesised from a wildcard carries its `WildcardInfo`, and
+it needs the proof that the next closer name does not exist; without
+it the hop is Bogus where it was Secure (dnsdata-go UP-024). Both
+change what callers see, hence a minor release.
 
 ### Added
 
