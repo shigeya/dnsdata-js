@@ -73,6 +73,7 @@ mechanical. TS paths are relative to `packages/core/src/`:
 | `zone/strict.go`                          | `zone/strict.ts`                     | Strict master-file reader behind `Zone.read_string_strict` (UP-011) |
 | `zone/canonical.go`                       | `zone/canonical.ts`                  | `compare_canonical_names`, canonical sort behind `Zone.records_canonical` (UP-012) |
 | `zone/handlers.go`                        | `zone/handlers.ts`                   | Opt-in handler registration |
+| `zone/opkey.go`                           | `zone/opkey.ts`                      | OPKEY RDATA from an SPKI and SPKI matching (`new_opkey_for_spki`, `match_opkey_spki`); no RDATA codec or TLSA reader on the TS side |
 | `zone/{tlsa,sshfp,openpgpkey,cert,uri,hinfo,rp,eui,csync,loc,naptr,svcb}.go` | `zone/rr/*_rr.ts` | Extended RR handlers (TLSA / SMIMEA are `dane_rr.ts`) |
 | `dnssec/zone.go`                          | `dnssec/dnssec_zone.ts`              | `DNSSecZone`, chain-of-trust verification helpers, canonical digest target |
 | `dnssec/{dnskey,rrsig,ds,nsec,nsec3}.go`  | `dnssec/{dnskey,rrsig,ds,nsec,nsec3}.ts`, `dnssec/dnssec_rr.ts` | `DNSKey`, `RRSig`, `DNSRR_DS`, `DNSRR_NSEC`, `DNSRR_NSEC3`, NSEC / NSEC3 proof primitives (UP-004) |

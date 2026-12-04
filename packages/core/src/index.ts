@@ -44,6 +44,7 @@ export type { Question, RawRR, RawMessage } from './wire/dns_message';
 export * from './zone/dns_zone';
 export { parse_generic_rdata } from './zone/generic';
 export { compare_canonical_names } from './zone/canonical';
+export * from './zone/opkey';
 export * from './dnssec/dnssec_key_loader';
 export * from './dnssec/dnssec_rr';
 export * from './dnssec/dnssec_zone';

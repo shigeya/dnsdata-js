@@ -21,6 +21,15 @@ export class DNSZoneRDataFormatError extends DNSZoneException {
     }
 };
 
+// Invalid arguments to match_opkey_spki (zone/opkey.ts): an empty
+// SubjectPublicKeyInfo or an unsupported matching type. A key that does
+// not match is not an error. Mirrors dnsdata-go `zone.ErrOPKEYMatch`.
+export class OPKEYMatchError extends DNSZoneException {
+    public constructor(message? : string) {
+        super(message);
+    }
+};
+
 // A master-file line that Zone.read_string_strict rejected. `line` is
 // the 1-based number of the first physical line of the record (a
 // parenthesised record may span several); `cause` is the underlying

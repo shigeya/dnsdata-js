@@ -51,6 +51,11 @@ The
 [`dnssec_zone.spec.ts`](../packages/core/tests/lib/dnssec_zone.spec.ts)
 test file is the most complete usage reference.
 
+OPKEY RDATA (`draft-shigeya-dns-opkey`, published as a TLSA RRset):
+`new_opkey_for_spki(matching_type, spki_der)` builds it from a key's DER
+SubjectPublicKeyInfo, and `match_opkey_spki(spki_der, keys, supported?)`
+tells whether a key is listed in a validated RRset (`zone/opkey.ts`).
+
 ## CLI
 
 A `dig`-style CLI lives in
