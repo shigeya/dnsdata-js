@@ -10,6 +10,7 @@ import { is_at_or_below, labels, next_closer, normalize, parent } from './names'
 import { NSEC3Chain } from './nsec3';
 
 export const TYPE_NS = StringToRRType('NS');
+export const TYPE_SOA = StringToRRType('SOA');
 export const TYPE_CNAME = StringToRRType('CNAME');
 export const TYPE_DNAME = StringToRRType('DNAME');
 export const TYPE_DS = StringToRRType('DS');

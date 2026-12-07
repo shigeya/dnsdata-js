@@ -12,6 +12,33 @@ co-developed under the model described in
 "is your TS verifier as featureful as the Go one of the same
 version?" question answerable at a glance.
 
+## [Unreleased]
+
+### Added
+
+- `Result.negativeSoa?: NegativeSOA`: on a `secure-nodata` or
+  `secure-nxdomain` verdict, the SOA the negative answer carried, from
+  the zone that gave it (the terminal zone after alias hops), when one
+  of its RRSIGs verifies: `zone`, the SOA's `ttl` as received, its
+  `minimum` field, and `negativeTtl`, the smaller of the two, how long
+  the negative answer may be cached (RFC 2308 §5). Without a verifiable
+  SOA it is absent and the verdict is unchanged, as the SOA is not part
+  of the denial proof (dnsdata-go UP-025). Same in dnsdata-go and
+  dnsdata-rs.
+- `AliasStep.ttl: number`: the TTL of the signed CNAME or DNAME record
+  of the hop as received; for a DNAME hop, the DNAME's (dnsdata-go
+  UP-025). Same in dnsdata-go and dnsdata-rs.
+- Shared vectors (`tests/testdata/signed/cases.json`, copied from
+  dnsdata-go): the optional case keys `negativeSoa` and `aliasTtls` on
+  the negative and alias cases, and a case for the empty non-terminal
+  `wild.example.test.` (NODATA).
+
+### Changed
+
+- The in-memory authority (`memory`) puts the apex SOA and its RRSIGs in
+  every NODATA and NXDOMAIN answer, as the authority section of a signed
+  negative answer carries them (RFC 4035 §3.1.3); they were missing.
+
 ## [0.16.0] — 2026-12-04
 
 Released together with dnsdata-go and dnsdata-rs 0.16.0. A CNAME or

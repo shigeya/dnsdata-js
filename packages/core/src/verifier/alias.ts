@@ -11,6 +11,7 @@ import { add_zone_sigs } from './sigcheck';
 import { type Verifier, normalize_qname } from './verifier';
 import { ancestors_of, canon_labels_trim } from './leaf_negative';
 import { proven_wildcard } from './wildcard';
+import { min_ttl } from './negative_soa';
 
 const TYPE_CNAME = StringToRRType('CNAME');
 const TYPE_DNAME = StringToRRType('DNAME');
@@ -38,14 +39,15 @@ export function try_cname(v: Verifier, currentZone: DNSSecZone, currentName: str
     }
     const wc = proven_wildcard(currentZone, currentName, qname, TYPE_CNAME);
     if (wc.bogus) return wc.bogus;
-    return alias_hop('cname', qname, target, currentName, wc.wildcard);
+    return alias_hop('cname', qname, target, currentName, min_ttl(rrset), wc.wildcard);
 }
 
-// alias_hop is a Secure hop from `from` to `target`, carrying the
-// wildcard the alias record was synthesised from, if any.
+// alias_hop is a Secure hop from `from` to `target`, carrying the TTL
+// of the alias record and the wildcard it was synthesised from, if any.
+// Keys are in the order dnsdata-go serialises AliasStep.
 function alias_hop(type: AliasStep['type'], from: string, target: string, zone: string,
-                   wildcard: WildcardInfo | undefined): HopOutcome {
-    const alias: AliasStep = { type, from, target, zone, verdict: Verdict.Secure };
+                   ttl: number, wildcard: WildcardInfo | undefined): HopOutcome {
+    const alias: AliasStep = { type, from, target, zone, ttl, verdict: Verdict.Secure };
     return { verdict: Verdict.Secure, alias: wildcard ? { ...alias, wildcard } : alias };
 }
 
@@ -81,7 +83,7 @@ export function try_dname(v: Verifier, currentZone: DNSSecZone, currentName: str
             return bogus_outcome(anc, `DNAME at ${anc} could not synthesise target for ${qname}`,
                 ReasonCode.AliasTargetInvalid);
         }
-        return alias_hop('dname', anc, synth, currentName, wc.wildcard);
+        return alias_hop('dname', anc, synth, currentName, min_ttl(rrset), wc.wildcard);
     }
     return null;
 }

@@ -13,6 +13,7 @@ import * as signer from '../../../src/dnssec/signer';
 import { RootAnchors, parseRootAnchors } from '../../../src/dnssec/root_anchors';
 import { Authority, new_authority, with_zone } from '../../../src/resolver/memory';
 import { Verdict } from '../../../src/verifier/verdict';
+import type { NegativeSOA } from '../../../src/verifier/result';
 import { Verifier } from '../../../src/verifier/verifier';
 import { bindPrivateText, hierarchyKeys, readZone } from './helpers';
 
@@ -35,6 +36,10 @@ interface VectorCase {
     wildcard?: string;
     // Optional: the source of each alias hop's wildcard, in order ('' for none).
     aliasWildcards?: string[];
+    // Optional: the TTL of each alias hop, in order.
+    aliasTtls?: number[];
+    // Optional: Result.negativeSoa.
+    negativeSoa?: NegativeSOA;
 }
 
 function read(name: string): string {
@@ -59,8 +64,8 @@ describe('shared signed vectors (testdata/signed)', () => {
     const auth = loadAuthority();
     const anchors = loadAnchors();
 
-    it('has the thirteen cases', () => {
-        expect(cases).toHaveLength(13);
+    it('has the fourteen cases', () => {
+        expect(cases).toHaveLength(14);
     });
 
     it('every expected verdict is a TS Verdict spelling', () => {
@@ -80,6 +85,14 @@ describe('shared signed vectors (testdata/signed)', () => {
         if (c.wildcard !== undefined) expect(res.wildcard?.source ?? '').toBe(c.wildcard);
         if (c.aliasWildcards !== undefined) {
             expect((res.aliases ?? []).map((a) => a.wildcard?.source ?? '')).toEqual(c.aliasWildcards);
+        }
+        if (c.aliasTtls !== undefined) {
+            expect((res.aliases ?? []).map((a) => a.ttl)).toEqual(c.aliasTtls);
+        }
+        if (c.negativeSoa !== undefined) expect(res.negativeSoa).toEqual(c.negativeSoa);
+        // The SOA rides along only on a secure negative verdict.
+        if (c.verdict !== Verdict.SecureNoData && c.verdict !== Verdict.SecureNXDomain) {
+            expect(res.negativeSoa).toBeUndefined();
         }
         // The validated answer rides along exactly when the verdict is Secure.
         expect(res.answer !== undefined).toBe(c.verdict === Verdict.Secure);

@@ -591,6 +591,7 @@ describe('Verifier alias chasing (UP-005 / #9)', () => {
             from:    'www.example.',
             target:  'host.example.',
             zone:    'example.',
+            ttl:     3600,
             verdict: Verdict.Secure,
         });
     });

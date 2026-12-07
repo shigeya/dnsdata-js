@@ -4,7 +4,7 @@
 import { ResourceRecord } from '../../zone/dns_zone';
 import { ResolverResponse } from '../response';
 import { labels, next_closer, normalize, wildcard_of } from './names';
-import { TYPE_CNAME, TYPE_DNAME, TYPE_DS, TYPE_NS, TYPE_NSEC, ZoneIndex } from './zone_index';
+import { TYPE_CNAME, TYPE_DNAME, TYPE_DS, TYPE_NS, TYPE_NSEC, TYPE_SOA, ZoneIndex } from './zone_index';
 
 export const RCODE_NOERROR = 0;
 export const RCODE_NXDOMAIN = 3;
@@ -22,7 +22,7 @@ export function answer(idx: ZoneIndex, name: string, qtype: number): ResolverRes
     }
     if (idx.has_name(name)) {
         // Empty non-terminal: NODATA.
-        return response(RCODE_NOERROR, no_data_proof(idx, name));
+        return negative(idx, RCODE_NOERROR, no_data_proof(idx, name));
     }
     const dname = idx.dname_above(name);
     if (dname !== null) {
@@ -61,7 +61,7 @@ function existing(idx: ZoneIndex, name: string, qtype: number): ResolverResponse
         const cname = idx.with_sigs(name, TYPE_CNAME);
         if (cname.length > 0) return response(RCODE_NOERROR, cname);
     }
-    return response(RCODE_NOERROR, no_data_proof(idx, name));
+    return negative(idx, RCODE_NOERROR, no_data_proof(idx, name));
 }
 
 // missing answers a name that does not exist: wildcard synthesis when
@@ -72,7 +72,7 @@ function missing(idx: ZoneIndex, name: string, qtype: number): ResolverResponse 
     const ce = idx.closest_encloser(name);
     const wildcard = wildcard_of(ce);
     if (idx.records(wildcard).length === 0) {
-        return response(RCODE_NXDOMAIN, nx_domain_proof(idx, name, ce));
+        return negative(idx, RCODE_NXDOMAIN, nx_domain_proof(idx, name, ce));
     }
     const proof = next_closer_proof(idx, name, ce);
     let rs = idx.with_sigs(wildcard, qtype);
@@ -81,7 +81,8 @@ function missing(idx: ZoneIndex, name: string, qtype: number): ResolverResponse 
     }
     if (rs.length === 0) {
         // Wildcard NODATA (RFC 5155 §7.2.5 for NSEC3).
-        return response(RCODE_NOERROR, [...encloser_proof(idx, ce), ...proof, ...no_data_proof(idx, wildcard)]);
+        return negative(idx, RCODE_NOERROR,
+            [...encloser_proof(idx, ce), ...proof, ...no_data_proof(idx, wildcard)]);
     }
     return response(RCODE_NOERROR, [...rs.map((rr) => copy_as(rr, name)), ...proof]);
 }
@@ -126,6 +127,13 @@ function next_closer_proof(idx: ZoneIndex, name: string, ce: string): ResourceRe
 function encloser_proof(idx: ZoneIndex, ce: string): ResourceRecord[] {
     const chain = idx.nsec3;
     return chain === null ? [] : idx.nsec3_at(chain.matching(ce));
+}
+
+// negative builds a NODATA or NXDOMAIN response: the apex SOA and its
+// RRSIGs, then the denial proof, as the authority section of a signed
+// negative answer carries them (RFC 4035 §3.1.3).
+function negative(idx: ZoneIndex, rcode: number, proof: readonly ResourceRecord[]): ResolverResponse {
+    return response(rcode, [...idx.with_sigs(idx.apex, TYPE_SOA), ...proof]);
 }
 
 // response copies records (so callers cannot alter the authority) and

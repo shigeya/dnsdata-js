@@ -33,16 +33,20 @@ describe('memory authority: answers', () => {
         ['case and missing dot', 'WWW.Example.Test', T('A'), 0, { [T('A')]: 1, [T('RRSIG')]: 1 }],
         ['DS answered by the parent', 'example.test.', T('DS'), 0, { [T('DS')]: 1, [T('RRSIG')]: 1 }],
         ['DNSKEY answered by the child', 'example.test.', T('DNSKEY'), 0, { [T('DNSKEY')]: 2, [T('RRSIG')]: 1 }],
-        ['no DS at an unsigned delegation', 'insecure.test.', T('DS'), 0, { [T('NSEC')]: 1, [T('RRSIG')]: 1 }],
+        // Negative answers carry the apex SOA and its RRSIG (RFC 4035 §3.1.3).
+        ['no DS at an unsigned delegation', 'insecure.test.', T('DS'), 0,
+            { [T('SOA')]: 1, [T('NSEC')]: 1, [T('RRSIG')]: 2 }],
         ['referral below an unsigned delegation', 'www.insecure.test.', T('A'), 0,
             { [T('NS')]: 1, [T('NSEC')]: 1, [T('RRSIG')]: 1 }],
-        ['NODATA', 'www.example.test.', T('MX'), 0, { [T('NSEC')]: 1, [T('RRSIG')]: 1 }],
-        ['NXDOMAIN', 'nope.example.test.', T('A'), RCODE_NXDOMAIN, { [T('NSEC')]: 2, [T('RRSIG')]: 2 }],
+        ['NODATA', 'www.example.test.', T('MX'), 0, { [T('SOA')]: 1, [T('NSEC')]: 1, [T('RRSIG')]: 2 }],
+        ['NXDOMAIN', 'nope.example.test.', T('A'), RCODE_NXDOMAIN,
+            { [T('SOA')]: 1, [T('NSEC')]: 2, [T('RRSIG')]: 3 }],
         ['wildcard', 'x.wild.example.test.', T('A'), 0, { [T('A')]: 1, [T('NSEC')]: 1, [T('RRSIG')]: 2 }],
         // The NSEC at *.wild both covers the next closer name and proves
         // the wildcard has no MX; it is sent once.
-        ['wildcard NODATA', 'x.wild.example.test.', T('MX'), 0, { [T('NSEC')]: 1, [T('RRSIG')]: 1 }],
-        ['empty non-terminal', 'wild.example.test.', T('A'), 0, { [T('NSEC')]: 1, [T('RRSIG')]: 1 }],
+        ['wildcard NODATA', 'x.wild.example.test.', T('MX'), 0,
+            { [T('SOA')]: 1, [T('NSEC')]: 1, [T('RRSIG')]: 2 }],
+        ['empty non-terminal', 'wild.example.test.', T('A'), 0, { [T('SOA')]: 1, [T('NSEC')]: 1, [T('RRSIG')]: 2 }],
         ['CNAME itself', 'alias.example.test.', T('CNAME'), 0, { [T('CNAME')]: 1, [T('RRSIG')]: 1 }],
         ['CNAME for another type', 'alias.example.test.', T('A'), 0, { [T('CNAME')]: 1, [T('RRSIG')]: 1 }],
         // One NSEC covers both example. and *.

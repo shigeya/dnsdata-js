@@ -97,6 +97,14 @@ export interface Result {
     // naming the NSEC/NSEC3 record(s) that produced the proof. Empty
     // for other verdicts.
     negativeReason?: string;
+    // negativeSoa is the SOA of the zone that produced a
+    // [Verdict.SecureNoData] or [Verdict.SecureNXDomain] answer — after
+    // CNAME / DNAME hops, the terminal zone — with the negative-caching
+    // TTL it implies (RFC 2308 §5). Set only when the answer carried the
+    // SOA and one of its RRSIGs verified under the zone's keys; absent
+    // otherwise, which does not change the verdict (the SOA is not part
+    // of the denial proof). Always absent for other verdicts.
+    negativeSoa?: NegativeSOA;
     // aliases enumerates every CNAME / DNAME redirection the chain
     // walker followed before reaching the terminal qname. Empty when
     // the original qname has the requested rrset (or a negative proof)
@@ -156,6 +164,18 @@ export interface AnswerSignature {
     expiration: string;
 }
 
+// NegativeSOA is the signature-verified SOA behind a secure negative
+// answer. ttl is the SOA record's TTL as received (as for
+// AnswerRecord.ttl); minimum is the SOA's MINIMUM field; negativeTtl
+// is the smaller of the two, how long the negative answer may be
+// cached (RFC 2308 §5).
+export interface NegativeSOA {
+    zone:        string;
+    ttl:         number;
+    minimum:     number;
+    negativeTtl: number;
+}
+
 // WildcardInfo describes a wildcard-synthesised positive answer.
 //
 // source is the reconstructed wildcard owner the validator used for
@@ -179,7 +199,10 @@ export interface WildcardInfo {
 // For a CNAME `from` is the name queried in this hop; for a DNAME it is
 // an ancestor of it. The name queried in a hop is the original qname
 // for the first hop and the previous hop's `target` after that.
-// `zone` names the zone that signed the redirect, and `verdict` is
+// `zone` names the zone that signed the redirect, `ttl` is the TTL of
+// the signed CNAME or DNAME record as received (the smallest, should
+// the RRset hold several; for a DNAME hop the DNAME's, not that of the
+// CNAME synthesised from it), and `verdict` is
 // the per-hop classification — useful for callers that want to know
 // which hop introduced the worst-of contribution to the overall
 // verdict.
@@ -195,6 +218,7 @@ export interface AliasStep {
     from:      string;
     target:    string;
     zone:      string;
+    ttl:       number;
     verdict:   Verdict;
     wildcard?: WildcardInfo;
 }
@@ -214,6 +238,7 @@ export interface HopOutcome {
     insecureAt?:     string;
     insecureReason?: string;
     negativeReason?: string;
+    negativeSoa?:    NegativeSOA;
     reasonCode?:     ReasonCode;
     alias?:          AliasStep;
     wildcard?:       WildcardInfo;

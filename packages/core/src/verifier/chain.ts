@@ -35,6 +35,7 @@ import { prove_no_ds } from './negative';
 import { ancestors_of, prove_no_data, prove_nx_domain } from './leaf_negative';
 import { proven_wildcard } from './wildcard';
 import { build_answer } from './answer';
+import { negative_soa } from './negative_soa';
 import { ReasonCode, bogus_outcome, check_rrset } from './reason';
 
 const TYPE_DNSKEY = StringToRRType('DNSKEY');
@@ -128,6 +129,11 @@ function apply_outcome(result: Result, outcome: HopOutcome, combined: Verdict): 
     // hop behind an Insecure alias hop combines to Insecure.
     if (result.verdict === Verdict.Secure && outcome.answer) {
         result.answer = outcome.answer;
+    }
+    // Likewise only a secure negative result carries the SOA.
+    if ((result.verdict === Verdict.SecureNoData || result.verdict === Verdict.SecureNXDomain)
+        && outcome.negativeSoa) {
+        result.negativeSoa = outcome.negativeSoa;
     }
 }
 
@@ -360,11 +366,13 @@ async function resolve_leaf(v: Verifier, currentZone: DNSSecZone, currentName: s
     // No alias — fall back to negative-existence proofs.
     const noData = prove_no_data(currentZone, qname, qtype);
     if (noData) {
-        return { verdict: Verdict.SecureNoData, negativeReason: noData };
+        return { verdict: Verdict.SecureNoData, negativeReason: noData,
+                 negativeSoa: negative_soa(currentZone, currentName) };
     }
     const nxDomain = prove_nx_domain(currentZone, qname);
     if (nxDomain) {
-        return { verdict: Verdict.SecureNXDomain, negativeReason: nxDomain };
+        return { verdict: Verdict.SecureNXDomain, negativeReason: nxDomain,
+                 negativeSoa: negative_soa(currentZone, currentName) };
     }
     return { verdict: Verdict.Indeterminate };
 }

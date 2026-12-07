@@ -175,10 +175,15 @@ Idiom mapping applied:
 4a. `Result.insecureReason` / `Result.bogusReason` explain the failure
     point in a short human-readable string; `Result.negativeReason`
     does the same for `SecureNoData` / `SecureNXDomain` (which NSEC /
-    NSEC3 records proved it).
+    NSEC3 records proved it). `Result.negativeSoa` gives, for those two
+    verdicts, the signature-verified SOA the negative answer carried
+    (zone, TTL, MINIMUM) and the negative-caching TTL, the smaller of
+    TTL and MINIMUM (RFC 2308 §5); absent without a verifiable SOA,
+    which leaves the verdict unchanged (UP-025).
 4b. `Result.aliases` lists every CNAME / DNAME hop followed before the
-    terminal name, each with the zone that signed it and its own
-    verdict; the overall verdict is the worst of the hops (UP-005). A
+    terminal name, each with the zone that signed it, the TTL of its
+    alias record (`AliasStep.ttl`, UP-025) and its own verdict; the
+    overall verdict is the worst of the hops (UP-005). A
     hop whose alias record was synthesised from a wildcard carries it
     in `AliasStep.wildcard`, proven as in 4c (UP-024).
 4c. `Result.wildcard` is set when the positive answer was synthesised
