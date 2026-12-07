@@ -22,6 +22,7 @@ export {
 } from './chain';
 export { ReasonCode, result_error } from './reason';
 export { StepKind, type StepEvent } from './events';
+export { CutFallback, type CutDiscovery } from './cut';
 export {
     try_cname,
     try_dname,

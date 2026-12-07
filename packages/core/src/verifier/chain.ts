@@ -16,7 +16,8 @@ import { Verdict, MAX_ALIAS_HOPS, combine_verdicts } from './verdict';
 import { DSSummary, HopOutcome, KeySummary, Result, SigCheck, ZoneStep } from './result';
 import { SigStatus, verifiable_algorithm } from '../dnssec/sigcheck';
 import { add_step, add_zone_sigs } from './sigcheck';
-import { StepKind, emit_alias, emit_lookup, emit_verdict } from './events';
+import { StepKind, emit, emit_alias, emit_lookup, emit_verdict } from './events';
+import { discover_cuts, end_memo, recall, remember, start_memo } from './cut';
 import {
     VerifierChainTimeoutError,
     VerifierInvalidQNameError,
@@ -69,7 +70,17 @@ export async function validate(v: Verifier, qname: string, qtype: number, signal
         chain: [],
         evidence: { dnskeys: {}, dses: {}, rrsigs: {} },
     };
+    if (v.cutDiscovery !== 'signer') return walk(v, qname, qtype, result, signal);
+    start_memo(result);
+    try {
+        return await walk(v, qname, qtype, result, signal);
+    } finally {
+        end_memo(result);
+    }
+}
 
+// walk is validate() past the argument check: the hops from qname.
+async function walk(v: Verifier, qname: string, qtype: number, result: Result, signal?: AbortSignal): Promise<Result> {
     let currentQname = normalize_qname(qname);
     const seen = new Set<string>();
     let combined: Verdict = Verdict.Indeterminate;
@@ -165,11 +176,14 @@ async function validate_one_hop(v: Verifier, qname: string, qtype: number, resul
     if (!(root instanceof DNSSecZone)) return root;
 
     // Step 2: descend through each label boundary that is actually
-    // a zone cut. Empty non-terminals (no DS, but a deeper name IS
-    // a cut) must be skipped, not treated as the leaf.
+    // a zone cut (with cutDiscovery 'signer', through the cuts found
+    // from the signers; see zone_names). Empty non-terminals (no DS,
+    // but a deeper name IS a cut) must be skipped, not treated as the
+    // leaf.
+    const { names, bySigner } = await zone_names(v, qname, qtype, result, signal);
     let currentZone = root;
     let currentName = '.';
-    for (const childName of descendant_zones(qname)) {
+    for (const childName of names) {
         check_aborted(signal);
         const d = await descend_into(v, currentZone, currentName, childName, result, signal);
         if (d.status === 'descended' || d.status === 'bogus') {
@@ -199,7 +213,46 @@ async function validate_one_hop(v: Verifier, qname: string, qtype: number, resul
     }
 
     check_aborted(signal);
-    return resolve_leaf(v, currentZone, currentName, qname, qtype, result, signal);
+    return resolve_leaf(v, currentZone, currentName, qname, qtype, bySigner, result, signal);
+}
+
+// zone_names returns the zone cuts below the root to descend through:
+// those found from the signers with cutDiscovery 'signer', from the top
+// down, or every name from the top label down to qname otherwise.
+// bySigner is true in the first case. It reports a fallback with
+// StepKind.CutFallback.
+async function zone_names(v: Verifier, qname: string, qtype: number, result: Result,
+                          signal?: AbortSignal): Promise<{ names: string[]; bySigner: boolean }> {
+    if (v.cutDiscovery !== 'signer') return { names: descendant_zones(qname), bySigner: false };
+    const found = await discover_cuts(v, qname, qtype,
+        (name, t) => fetch_records(v, name, t, result, signal));
+    if ('fallback' in found) {
+        emit(v, StepKind.CutFallback, qname, found.fallback);
+        return { names: descendant_zones(qname), bySigner: false };
+    }
+    return { names: found.cuts, bySigner: true };
+}
+
+// insecure_below stands in, with cutDiscovery 'signer', for the DS
+// lookups the label walk makes at the names below the signer's zone down
+// to qname: each of them, from the top down, gets the same no-DS test
+// (RFC 4035 §5.4, RFC 5155 §8.9, §9.2), against the denial records the
+// answer carried into zone. A name covered by an Opt-Out NSEC3, or shown
+// to be a delegation without DS, makes the hop Insecure there, as the
+// label walk would; otherwise it returns null.
+function insecure_below(zone: DNSSecZone, zoneName: string, qname: string): HopOutcome | null {
+    let below = zoneName === '.';
+    for (const name of descendant_zones(qname)) {
+        if (!below) {
+            below = equal_canonical_names(name, zoneName);
+            continue;
+        }
+        const d = no_ds_descent(zone, name);
+        if (d.status === 'insecure') {
+            return { verdict: Verdict.Insecure, insecureAt: name, insecureReason: d.reason, reasonCode: d.code };
+        }
+    }
+    return null;
 }
 
 // validate_root loads the root DNSKEY rrset, matches it against the
@@ -324,9 +377,16 @@ function trust_keys(z: DNSSecZone, keys: DNSKey[]): void {
 // into currentZone and either return a terminal verdict or surface
 // an alias hop. CNAME at qname and DNAME at any proper ancestor of
 // qname are followed; a missing rrset falls through to NSEC /
-// NSEC3 negative proofs.
-async function resolve_leaf(v: Verifier, currentZone: DNSSecZone, currentName: string, qname: string, qtype: number, result: Result, signal?: AbortSignal): Promise<HopOutcome> {
+// NSEC3 negative proofs. bySigner (cuts found with cutDiscovery
+// 'signer') first runs the no-DS test the label walk would have made
+// below currentName (insecure_below).
+async function resolve_leaf(v: Verifier, currentZone: DNSSecZone, currentName: string, qname: string, qtype: number,
+                            bySigner: boolean, result: Result, signal?: AbortSignal): Promise<HopOutcome> {
     const added = await load_records(v, currentZone, qname, qtype, result, signal);
+    if (bySigner) {
+        const hop = insecure_below(currentZone, currentName, qname);
+        if (hop) return hop;
+    }
     if (added > 0) {
         const check = check_rrset(v, currentZone, qname, qtype, KeyVerifyMode.None, result);
         add_zone_sigs(v, result, currentName, check.sigs);
@@ -397,12 +457,30 @@ async function load_records(
     result: Result,
     signal?: AbortSignal,
 ): Promise<number> {
+    const records = await fetch_records(v, name, qtype, result, signal);
+    return apply_records(records, z, name, qtype, result);
+}
+
+// fetch_records returns the records of one lookup without placing them
+// in a zone: from the call's memo (cutDiscovery 'signer' only, no
+// event), else the Cache, else the resolver. A fetched answer goes to
+// the cache and the memo.
+async function fetch_records(
+    v: Verifier,
+    name: string,
+    qtype: number,
+    result: Result,
+    signal?: AbortSignal,
+): Promise<ResourceRecord[]> {
     check_aborted(signal);
+    const memoised = recall(result, name, qtype);
+    if (memoised !== undefined) return memoised;
     if (v.cache) {
         const cached = v.cache.get(name, qtype);
         if (cached !== undefined) {
             emit_lookup(v, StepKind.CacheHit, name, qtype);
-            return apply_records(cached, z, name, qtype, result);
+            remember(result, name, qtype, cached);
+            return cached;
         }
     }
 
@@ -435,7 +513,8 @@ async function load_records(
 
     const records = resp.records;
     if (v.cache) v.cache.put(name, qtype, records);
-    return apply_records(records, z, name, qtype, result);
+    remember(result, name, qtype, records);
+    return records;
 }
 
 // Appends each record to z, updates result.evidence for the

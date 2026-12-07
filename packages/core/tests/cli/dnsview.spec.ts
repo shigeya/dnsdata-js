@@ -192,7 +192,27 @@ describe('dnsview output', () => {
         expect(got?.cd).toBe(true);
         expect(got?.timeout_ms).toBe(3000);
         expect(got?.queries.map((q) => q.type)).toEqual(['A']);
+        expect(got?.cut_discovery).toBe('label');
     });
+
+    // With -cut-discovery signer the DS is asked for at the zone cuts
+    // only: not at www.example.test., which the label walk asks for. The
+    // verdict is the same.
+    it.each([['label', true], ['signer', false]] as const)(
+        '-cut-discovery %s asks for the DS at www.example.test.: %s', async (mode, wantWWWDS) => {
+            let askedWWWDS = false;
+            const counting: Resolver = {
+                query: (name, qtype, signal) => {
+                    if (qtype === 43 && name === 'www.example.test.') askedWWWDS = true;
+                    return auth.query(name, qtype, signal);
+                },
+            };
+            const out = await runWith(counting, vectorClock, '-server', '192.0.2.53', '-anchors', anchorsFile,
+                '-cut-discovery', mode, 'www.example.test.');
+            expect(out.code).toBe(EXIT_OK);
+            expect(lines(out.stdout)[0].result?.verdict).toBe(Verdict.Secure);
+            expect(askedWWWDS).toBe(wantWWWDS);
+        });
 });
 
 // NAME goes to validate() as typed. The verifier lower-cases it and adds
@@ -243,6 +263,7 @@ describe('dnsview usage', () => {
         ['unknown flag', ['-bogus']],
         ['flag without value', ['-server']],
         ['bad boolean', ['-cd=maybe', '-server', '192.0.2.53', 'x.test.']],
+        ['bad cut discovery', ['-server', '192.0.2.53', '-cut-discovery', 'zone', 'x.test.']],
     ])('%s', async (_name, argv) => {
         const out = await runWith(null, vectorClock, ...argv);
         expect(out.code).toBe(EXIT_USAGE);

@@ -88,6 +88,7 @@ interface VerifierOptions {
     cache?: Cache;                          // pluggable cache (UP-008)
     registry?: Registry;                    // RR handlers (default: DNSSEC handlers)
     onStep?: (e: StepEvent) => void;        // streamed verification steps
+    cutDiscovery?: 'label' | 'signer';      // how zone cuts are found (UP-026)
 }
 
 class Verifier {
@@ -248,6 +249,12 @@ Idiom mapping applied:
     (`VerifierOptions.onStep?: (e: StepEvent) => void`, the same event
     kinds as the Go side's `WithStepHandler`); events are delivered
     synchronously and never after `validate()` settles.
+14a. Zone cuts can be found from the RRSIG signer names
+    (`VerifierOptions.cutDiscovery: 'signer'`; the default `'label'`
+    asks for the DS at every label), so that the DS is asked for at the
+    zone cuts only; the verdict and `result.chain` are the same as with
+    the label walk, and a fallback to it is reported as a `cut-fallback`
+    step (dnsdata-go UP-026).
 15. RR types accepted as `number` (16-bit). Matches the Go side's
     `uint16` and is compatible with `dns-packet`-style ecosystems.
 16. Memory efficiency acceptable when validating 100 domains in

@@ -12,6 +12,26 @@ co-developed under the model described in
 "is your TS verifier as featureful as the Go one of the same
 version?" question answerable at a glance.
 
+## [Unreleased]
+
+### Added
+
+- Opt-in zone-cut discovery from RRSIG signer names (dnsdata-go
+  UP-026): `new Verifier({ ..., cutDiscovery: 'signer' })`. The verifier
+  asks for the answer first, takes the zone that signed it from the
+  RRSIG signer name, and climbs through the signers of the DS RRsets to
+  the root, so it asks for the DS at the zone cuts only, not at every
+  label. The chain is then verified from the root down as before; the
+  verdict and `result.chain` are the same, and `result.evidence` lacks
+  the denial records of the DS queries at names that are not cuts. When
+  the answer or a DS on the way gives no usable signer (an unsigned
+  answer, among others) the label walk is used and a `cut-fallback` step
+  (`StepKind.CutFallback`, detail a `CutFallback` value) is emitted. A
+  negative answer takes its signer from the RRSIG over the SOA only. The
+  default, `'label'`, is unchanged; any other value throws
+  `VerifierConfigError`. Same in dnsdata-go and dnsdata-rs.
+- `dnsview -cut-discovery label|signer` (default `label`).
+
 ## [0.18.0] — 2026-12-07
 
 Released together with dnsdata-go and dnsdata-rs 0.18.0. The reason

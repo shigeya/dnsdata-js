@@ -9,6 +9,9 @@ import { Verdict } from './verdict';
 import { type Verifier, qtype_mnemonic } from './verifier';
 
 // StepKind: the kinds of StepEvent, in the order a walk produces them.
+// With cutDiscovery 'signer' the queries come in another order (the
+// answer first, then the DS of each cut from the bottom up) and fewer;
+// the other kinds keep their order.
 export enum StepKind {
     // A query is sent to the resolver. zone is the queried name, detail
     // its type mnemonic.
@@ -39,6 +42,11 @@ export enum StepKind {
     // The last event of a validate() call that does not reject. zone is
     // the final query name (after aliases), detail the verdict.
     Answer = 'answer',
+    // With cutDiscovery 'signer', the cuts could not be found from the
+    // signers, so the walk asks for the DS of every name as with
+    // 'label'. zone is the query name of the hop, detail a CutFallback
+    // value. It comes after the queries made while trying.
+    CutFallback = 'cut-fallback',
 }
 
 // StepEvent is one step of a validate() call. What zone and detail hold

@@ -7,7 +7,30 @@ import * as signer from '../../../src/dnssec/signer';
 import { registerAllHandlers } from '../../../src/index';
 import { Authority, Option, new_authority, with_zone } from '../../../src/resolver/memory';
 import { Verifier } from '../../../src/verifier/verifier';
+import { Verdict } from '../../../src/verifier/verdict';
+import { StringToRRType } from '../../../src/types/dns_type_table';
 import { Zone } from '../../../src/zone/dns_zone';
+
+const T = (name: string): number => StringToRRType(name);
+
+// VERDICT_CASES: [name, qname, qtype, verdict under NSEC / NSEC3 without
+// opt-out] over the hierarchy (dnsdata-go `verdictCases`).
+export const VERDICT_CASES: ReadonlyArray<readonly [string, string, number, Verdict]> = [
+    ['positive answer', 'www.example.test.', T('A'), Verdict.Secure],
+    ['apex answer', 'example.test.', T('SOA'), Verdict.Secure],
+    ['type without a mnemonic', 'key.example.test.', 65400, Verdict.Secure],
+    ['name does not exist', 'nope.example.test.', T('A'), Verdict.SecureNXDomain],
+    ['name does not exist in the parent', 'nope.test.', T('A'), Verdict.SecureNXDomain],
+    ['type does not exist', 'www.example.test.', T('MX'), Verdict.SecureNoData],
+    ['apex type does not exist', 'test.', T('MX'), Verdict.SecureNoData],
+    ['wildcard expansion', 'x.wild.example.test.', T('A'), Verdict.Secure],
+    ['wildcard without the type', 'x.wild.example.test.', T('TXT'), Verdict.SecureNoData],
+    ['empty non-terminal', 'wild.example.test.', T('A'), Verdict.SecureNoData],
+    ['CNAME followed', 'alias.example.test.', T('A'), Verdict.Secure],
+    ['wildcard CNAME followed', 'x.wc.example.test.', T('A'), Verdict.Secure],
+    ['wildcard CNAME to a wildcard', 'x.wcw.example.test.', T('A'), Verdict.Secure],
+    ['unsigned delegation', 'www.insecure.test.', T('A'), Verdict.Insecure],
+];
 
 export const inception = new Date(Date.UTC(2026, 0, 1));
 export const expiration = new Date(Date.UTC(2036, 0, 1));

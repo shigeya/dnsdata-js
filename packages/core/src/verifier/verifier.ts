@@ -34,6 +34,7 @@ import { Resolver } from './resolver';
 import { Result } from './result';
 import { Cache } from './cache';
 import type { StepEvent } from './events';
+import type { CutDiscovery } from './cut';
 import { VerifierConfigError, VerifierChainTimeoutError } from './errors';
 // chain.ts depends on this file for the Verifier class type and the
 // shared helpers below; this import is value-only because we call
@@ -99,6 +100,13 @@ export interface VerifierOptions {
     // nothing. The library itself never writes to stdout or stderr;
     // routing events there is the caller's choice.
     onStep?: (e: StepEvent) => void;
+
+    // Optional. How zone cuts are found (dnsdata-go UP-026): 'label',
+    // the default, asks for the DS at every name from the top label down
+    // to the query name; 'signer' follows the RRSIG signer names and
+    // asks for the DS at the zone cuts only. See CutDiscovery. Ports
+    // dnsdata-go `verifier.WithCutDiscovery`.
+    cutDiscovery?: CutDiscovery;
 }
 
 export class Verifier {
@@ -111,6 +119,7 @@ export class Verifier {
     // Registry set on every DNSSecZone the chain walker builds.
     readonly registry: Registry;
     readonly onStep?: (e: StepEvent) => void;
+    readonly cutDiscovery: CutDiscovery;
 
     // The Verifier resolves record handlers through a Registry it owns:
     // by default a fresh one holding the DNSSEC handlers
@@ -139,6 +148,11 @@ export class Verifier {
         }
         this.registry = opts.registry ?? own_registry(opts.zoneHandlers === true);
         if (opts.onStep != null) this.onStep = opts.onStep;
+        const cuts = opts.cutDiscovery ?? 'label';
+        if (cuts !== 'label' && cuts !== 'signer') {
+            throw new VerifierConfigError(`verifier: cutDiscovery must be 'label' or 'signer', got ${String(cuts)}`);
+        }
+        this.cutDiscovery = cuts;
     }
 
     // Walks the DNSSEC chain of trust from the root zone down to
