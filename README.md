@@ -15,7 +15,7 @@ parallel with the same version numbers. This one and the Go one share the
 `~/.dnsdata/` on-disk location so root trust anchors and similar artifacts
 are interoperable.
 
-> **Status: 0.18.0.** The API is still evolving — expect breaking
+> **Status: 0.19.0.** The API is still evolving — expect breaking
 > changes before `1.0`. Not yet published to npm; install from source.
 
 ## Highlights

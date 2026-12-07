@@ -12,7 +12,12 @@ co-developed under the model described in
 "is your TS verifier as featureful as the Go one of the same
 version?" question answerable at a glance.
 
-## [Unreleased]
+## [0.19.0] — 2026-12-07
+
+Released together with dnsdata-go and dnsdata-rs 0.19.0. The verifier
+can find the zone cuts from the RRSIG signer names and ask for the DS at
+the cuts only (dnsdata-go UP-026). It is opt-in; the default walk and
+every existing field are unchanged, hence a minor release.
 
 ### Added
 
