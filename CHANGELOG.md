@@ -12,7 +12,13 @@ co-developed under the model described in
 "is your TS verifier as featureful as the Go one of the same
 version?" question answerable at a glance.
 
-## [Unreleased]
+## [0.18.0] — 2026-12-07
+
+Released together with dnsdata-go and dnsdata-rs 0.18.0. The reason
+code of an insecure delegation says how it was found (dnsdata-go
+UF-019). Two cases that were `no-ds` now have codes of their own, a
+change a caller can see in `reasonCode`, hence a minor release; the
+error class is the same.
 
 ### Changed
 

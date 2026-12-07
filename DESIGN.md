@@ -344,6 +344,7 @@ captures the high-level milestones.
 | v0.15.0 | Released with dnsdata-go 0.15.0 and the first release of dnsdata-rs. RRSIG evidence keyed by the covered type; each evidence value listed once; a DS RRset with no usable DS is Insecure (`no-ds`); an empty DNSKEY key or DS digest is rejected; RRSIG Labels per RFC 4034 §3.1.3 when signing; `default_providers()` in dnsdata-go's order; names presented and read with the RFC 1035 §5.1 escapes | UF-011 – UF-014, UF-016 – UF-018 |
 | v0.16.0 | Released with dnsdata-go and dnsdata-rs 0.16.0. `AliasStep.wildcard` on a CNAME / DNAME hop synthesised from a wildcard; such a hop needs the next-closer-name proof (`wildcard-proof-missing`); two wildcard CNAME cases in the shared signed vectors | UP-024 |
 | v0.17.0 | Released with dnsdata-go and dnsdata-rs 0.17.0. `Result.negativeSoa` (the verified SOA of a secure negative answer and its RFC 2308 negative-caching TTL) and `AliasStep.ttl`; the in-memory authority puts the apex SOA in negative answers; `negativeSoa` / `aliasTtls` in the shared signed vectors | UP-025 |
+| v0.18.0 | Released with dnsdata-go and dnsdata-rs 0.18.0. The reason codes `opt-out` (an Opt-Out NSEC3 covers the delegation) and `ds-unsupported` (no DS is usable), both under `VerifierNoDSError`, apart from `no-ds` (a DS proven absent); `no_ds_proof()`; `reasonCode` on the insecure case of the shared signed vectors | UF-019 |
 
 Coordinated with mailsec-probe Phase 3.0 (target: mailsec-probe v0.1.0
 → v0.3.0).
