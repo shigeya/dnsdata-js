@@ -31,7 +31,7 @@ import {
     qtype_mnemonic,
 } from './verifier';
 import { try_cname, try_dname } from './alias';
-import { prove_no_ds } from './negative';
+import { no_ds_proof } from './negative';
 import { ancestors_of, prove_no_data, prove_nx_domain } from './leaf_negative';
 import { proven_wildcard } from './wildcard';
 import { build_answer } from './answer';
@@ -186,7 +186,7 @@ async function validate_one_hop(v: Verifier, qname: string, qtype: number, resul
                 verdict: Verdict.Insecure,
                 insecureAt: childName,
                 insecureReason: d.reason,
-                reasonCode: ReasonCode.NoDS,
+                reasonCode: d.code,
             };
         case 'bogus':
             return bogus_outcome(childName, d.reason, d.code);
@@ -246,7 +246,7 @@ function signing_ksk(ksks: DNSKey[], sigs: readonly SigCheck[]): DNSKey {
 // zone once its DNSKEYs are loaded.
 type Descent =
     | { status: 'descended'; zone: DNSSecZone; ksk: DNSKey; sigs: SigCheck[] }
-    | { status: 'insecure'; reason: string }
+    | { status: 'insecure'; reason: string; code: ReasonCode }
     | { status: 'no-cut' }
     | { status: 'bogus'; reason: string; code?: ReasonCode; zone?: DNSSecZone; sigs: SigCheck[] };
 
@@ -275,6 +275,7 @@ async function descend_into(v: Verifier, parentZone: DNSSecZone, parentName: str
         return {
             status: 'insecure',
             reason: `no DS for ${childName} at ${parentName} has a supported algorithm and digest type`,
+            code: ReasonCode.DSUnsupported,
         };
     }
 
@@ -310,8 +311,8 @@ function no_ds_descent(parentZone: DNSSecZone, childName: string): Descent {
     if (below_dname(parentZone, childName)) return { status: 'no-cut' };
     // RFC 4035 §5.4 / RFC 5155 §8.9: a valid proof that no DS exists
     // classifies this delegation as Insecure.
-    const proof = prove_no_ds(parentZone, childName);
-    return proof ? { status: 'insecure', reason: proof } : { status: 'no-cut' };
+    const proof = no_ds_proof(parentZone, childName);
+    return proof ? { status: 'insecure', reason: proof.reason, code: proof.code } : { status: 'no-cut' };
 }
 
 // trust_keys authenticates each of keys as a KSK of z.

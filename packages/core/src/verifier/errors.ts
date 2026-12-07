@@ -67,9 +67,11 @@ export class VerifierBogusError extends VerifierError {
     }
 }
 
-// VerifierNoDSError (ReasonCode.NoDS): the parent proved with NSEC /
-// NSEC3 that a child zone has no DS rrset, so the chain ends there and
-// the verdict is Insecure.
+// VerifierNoDSError (ReasonCode.NoDS, ReasonCode.OptOut,
+// ReasonCode.DSUnsupported): the delegation to a child zone is insecure
+// — the parent proved with NSEC / NSEC3 that it has no DS, an Opt-Out
+// NSEC3 covers it, or none of its DS is supported — so the chain ends
+// there and the verdict is Insecure.
 export class VerifierNoDSError extends VerifierError {
     constructor(message: string) {
         super(message);

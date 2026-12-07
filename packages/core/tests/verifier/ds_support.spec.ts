@@ -48,17 +48,17 @@ type DSSetup = (child: ZoneSetup) => string[];
 
 const cases: Array<[string, DSSetup, Verdict, ReasonCode | undefined]> = [
     ['unknown algorithm only', (c) => [ds_for(c.ksk, UNKNOWN_DS_ALGORITHM, DIGEST_SHA256)],
-        Verdict.Insecure, ReasonCode.NoDS],
+        Verdict.Insecure, ReasonCode.DSUnsupported],
     ['unknown digest type only', (c) => [ds_for(c.ksk, c.ksk.algorithm, UNKNOWN_DIGEST_TYPE)],
-        Verdict.Insecure, ReasonCode.NoDS],
+        Verdict.Insecure, ReasonCode.DSUnsupported],
     ['unknown algorithm and unknown digest type', (c) => [
         ds_for(c.ksk, UNKNOWN_DS_ALGORITHM, DIGEST_SHA256),
         ds_for(c.ksk, c.ksk.algorithm, UNKNOWN_DIGEST_TYPE),
-    ], Verdict.Insecure, ReasonCode.NoDS],
+    ], Verdict.Insecure, ReasonCode.DSUnsupported],
     // The DS matches a key, but the key's algorithm cannot be verified.
     ['unimplemented key algorithm only', (c) => [
         ds_for(add_unimplemented_key(c), UNIMPLEMENTED_ALGORITHM, DIGEST_SHA256),
-    ], Verdict.Insecure, ReasonCode.NoDS],
+    ], Verdict.Insecure, ReasonCode.DSUnsupported],
     ['usable DS beside an unknown one', (c) => [
         ds_for(c.ksk, UNKNOWN_DS_ALGORITHM, DIGEST_SHA256),
         ds_for(c.ksk, c.ksk.algorithm, DIGEST_SHA256),

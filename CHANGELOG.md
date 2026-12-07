@@ -12,6 +12,31 @@ co-developed under the model described in
 "is your TS verifier as featureful as the Go one of the same
 version?" question answerable at a glance.
 
+## [Unreleased]
+
+### Changed
+
+- `Result.reasonCode` tells the three kinds of insecure delegation apart
+  (dnsdata-go UF-019). `no-ds` now means only a DS proven absent by an
+  NSEC, or by an NSEC3 matching the child's name. An NSEC3 with the
+  Opt-Out flag covering the child's name (RFC 5155 §6, §9.2) gives the
+  new code `opt-out` (`ReasonCode.OptOut`): it proves no signed
+  delegation there, not that the DS is absent. A DS RRset holding no DS
+  of an implemented algorithm and digest type (RFC 4035 §5.2, RFC 6840
+  §5.2; dnsdata-go UF-017) gives the new code `ds-unsupported`
+  (`ReasonCode.DSUnsupported`). Both were `no-ds` before. The verdict,
+  `insecureAt`, `insecureReason` and the error are unchanged:
+  `result_error()` returns a `VerifierNoDSError` for all three. Same in
+  dnsdata-go and dnsdata-rs.
+- Shared vectors (`tests/testdata/signed/cases.json`, copied from
+  dnsdata-go) pin `reasonCode: "no-ds"` on `www.insecure.test.`.
+
+### Added
+
+- `no_ds_proof(parent, childName)` returns the insecure delegation's
+  reason code with its reason (`NoDSProof`); `prove_no_ds*` keep their
+  types.
+
 ## [0.17.0] — 2026-12-07
 
 Released together with dnsdata-go and dnsdata-rs 0.17.0. A secure

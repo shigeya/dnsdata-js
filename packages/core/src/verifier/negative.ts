@@ -4,6 +4,7 @@
 import { DNSSecZone } from '../dnssec/dnssec_zone';
 import { DNSRR_NSEC, DNSRR_NSEC3, owner_hash_from_name } from '../dnssec/dnssec_rr';
 import { StringToRRType } from '../types/dns_type_table';
+import { ReasonCode } from './reason';
 
 const TYPE_NSEC  = StringToRRType('NSEC');
 const TYPE_NSEC3 = StringToRRType('NSEC3');
@@ -80,9 +81,12 @@ export function prove_no_ds_with_nsec(parent: DNSSecZone, childName: string): st
 // Matching denial is tried first so the cheap case wins.
 export function prove_no_ds_with_nsec3(parent: DNSSecZone, childName: string): string | null {
     const cands = nsec3_candidates(parent);
-    if (cands.length === 0) return null;
+    return nsec3_matching_no_ds(parent, cands, childName) ?? nsec3_opt_out_no_ds(parent, cands, childName);
+}
 
-    // Matching denial: owner-hash == hash(childName).
+// nsec3_matching_no_ds: a matching NSEC3 (owner-hash == H(childName))
+// with the no-DS bitmap shape, verified under the parent's keys.
+function nsec3_matching_no_ds(parent: DNSSecZone, cands: Nsec3Candidate[], childName: string): string | null {
     for (const c of cands) {
         let target: Uint8Array;
         try {
@@ -93,8 +97,12 @@ export function prove_no_ds_with_nsec3(parent: DNSSecZone, childName: string): s
         if (!parent.verify_rrset(c.owner, TYPE_NSEC3)) continue;
         return `NSEC3 at ${c.owner} (matching hash) asserts NS without DS`;
     }
+    return null;
+}
 
-    // Covering denial with opt-out.
+// nsec3_opt_out_no_ds: a covering NSEC3 with the Opt-Out flag, verified
+// under the parent's keys (RFC 5155 §6).
+function nsec3_opt_out_no_ds(parent: DNSSecZone, cands: Nsec3Candidate[], childName: string): string | null {
     for (const c of cands) {
         if (!c.nsec3.has_opt_out()) continue;
         let target: Uint8Array;
@@ -116,7 +124,23 @@ export function prove_no_ds_with_nsec3(parent: DNSSecZone, childName: string): s
 // the verifier's job here is to *try* and quietly give up if it
 // can't (RFC 4035 §5.4 / RFC 5155 §8.9).
 export function prove_no_ds(parent: DNSSecZone, childName: string): string | null {
-    const nsec = prove_no_ds_with_nsec(parent, childName);
-    if (nsec) return nsec;
-    return prove_no_ds_with_nsec3(parent, childName);
+    return no_ds_proof(parent, childName)?.reason ?? null;
+}
+
+// NoDSProof is an Insecure delegation found by no_ds_proof: the reason
+// code (ReasonCode.NoDS when the DS is proven absent, ReasonCode.OptOut
+// for an Opt-Out span; dnsdata-go UF-019) and the human-readable reason.
+export interface NoDSProof {
+    code:   ReasonCode;
+    reason: string;
+}
+
+// no_ds_proof is prove_no_ds with the reason code; null when no usable
+// proof is present.
+export function no_ds_proof(parent: DNSSecZone, childName: string): NoDSProof | null {
+    const proven = prove_no_ds_with_nsec(parent, childName)
+        ?? nsec3_matching_no_ds(parent, nsec3_candidates(parent), childName);
+    if (proven) return { code: ReasonCode.NoDS, reason: proven };
+    const optOut = nsec3_opt_out_no_ds(parent, nsec3_candidates(parent), childName);
+    return optOut ? { code: ReasonCode.OptOut, reason: optOut } : null;
 }

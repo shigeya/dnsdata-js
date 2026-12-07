@@ -31,6 +31,8 @@ export {
     prove_no_ds,
     prove_no_ds_with_nsec,
     prove_no_ds_with_nsec3,
+    no_ds_proof,
+    type NoDSProof,
     nsec_candidates,
     nsec3_candidates,
     bytes_equal,

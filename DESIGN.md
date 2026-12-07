@@ -223,7 +223,8 @@ Idiom mapping applied:
     `VerifierResolverError`, `VerifierChainTimeoutError`,
     `VerifierError`); a Bogus or Insecure verdict is a result, not a
     rejection. Such a result carries a machine-readable
-    `Result.reasonCode` (`no-ds`, `ds-mismatch`, `no-dnskey`,
+    `Result.reasonCode` (`no-ds`, `opt-out`, `ds-unsupported`,
+    `ds-mismatch`, `no-dnskey`,
     `trust-anchor-mismatch`, `sig-expired`, `sig-invalid`,
     `unsupported-algorithm`, ...), and `result_error(result)` returns
     the matching subclass (`VerifierNoDSError`,

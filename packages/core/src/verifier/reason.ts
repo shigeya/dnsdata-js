@@ -24,8 +24,18 @@ const TYPE_DNSKEY = StringToRRType('DNSKEY');
 // to the Error subclass result_error returns (VerifierBogusError alone
 // where none is named).
 export enum ReasonCode {
-    // Insecure delegation proven by NSEC / NSEC3 → VerifierNoDSError.
+    // Insecure delegation whose DS is proven absent by an NSEC, or by an
+    // NSEC3 matching the child's name → VerifierNoDSError.
     NoDS = 'no-ds',
+    // Insecure delegation inferred from an NSEC3 with the Opt-Out flag
+    // covering the child's name (RFC 5155 §6, §9.2): no signed delegation
+    // there, the DS is not proven absent (dnsdata-go UF-019) →
+    // VerifierNoDSError.
+    OptOut = 'opt-out',
+    // Insecure delegation whose DS RRset holds no DS of an implemented
+    // algorithm and digest type (RFC 4035 §5.2, RFC 6840 §5.2; dnsdata-go
+    // UF-017, UF-019) → VerifierNoDSError.
+    DSUnsupported = 'ds-unsupported',
     // A child zone with a DS has no DNSKEY → VerifierNoDNSKEYError.
     NoDNSKEY = 'no-dnskey',
     // No root KSK matches a trust anchor (or none is configured) →
@@ -66,6 +76,8 @@ type ErrorFactory = (message: string) => VerifierError;
 // VerifierBogusError alone.
 const CODE_ERRORS: ReadonlyMap<ReasonCode, ErrorFactory> = new Map<ReasonCode, ErrorFactory>([
     [ReasonCode.NoDS, (m) => new VerifierNoDSError(m)],
+    [ReasonCode.OptOut, (m) => new VerifierNoDSError(m)],
+    [ReasonCode.DSUnsupported, (m) => new VerifierNoDSError(m)],
     [ReasonCode.NoDNSKEY, (m) => new VerifierNoDNSKEYError(m)],
     [ReasonCode.TrustAnchorMismatch, (m) => new VerifierTrustAnchorMismatchError(m)],
     [ReasonCode.DSMismatch, (m) => new VerifierDSMismatchError(m)],

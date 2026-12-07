@@ -7,7 +7,9 @@ import * as signer from '../../../src/dnssec/signer';
 import { StringToRRType } from '../../../src/types/dns_type_table';
 import { with_fault } from '../../../src/resolver/memory';
 import { Verdict } from '../../../src/verifier/verdict';
-import { VerifierResolverError } from '../../../src/verifier/errors';
+import { VerifierNoDSError, VerifierResolverError } from '../../../src/verifier/errors';
+import { ReasonCode, result_error } from '../../../src/verifier/reason';
+import { Result } from '../../../src/verifier/result';
 import { ResourceRecord, Zone } from '../../../src/zone/dns_zone';
 import { buildHierarchy, expiration, inception, newAuthority, newVerifier, now, readZone, sign } from './helpers';
 
@@ -51,6 +53,16 @@ function verdictCases(insecure: readonly string[] = []): [string, string, number
     });
 }
 
+// expect_insecure_code checks the reason code of an Insecure result: an
+// Opt-Out span is opt-out, a proven absence of DS (NSEC, or a matching
+// NSEC3) is no-ds, and both map to VerifierNoDSError (dnsdata-go UF-019).
+function expect_insecure_code(res: Result): void {
+    if (res.verdict !== Verdict.Insecure) return;
+    const want = res.insecureReason?.includes('opt-out') ? ReasonCode.OptOut : ReasonCode.NoDS;
+    expect(res.reasonCode).toBe(want);
+    expect(result_error(res)).toBeInstanceOf(VerifierNoDSError);
+}
+
 describe.each([
     ['NSEC', undefined, []],
     ['NSEC3 RFC 9276', {}, []],
@@ -65,6 +77,7 @@ describe.each([
             const res = await v.validate(qname, qtype);
             expect(`${res.verdict} ${res.bogusAt ?? ''} ${res.bogusReason ?? ''}`.trim()).toBe(want);
             if (optOut) expect(res.insecureReason).toContain('opt-out');
+            expect_insecure_code(res);
         });
     });
 
