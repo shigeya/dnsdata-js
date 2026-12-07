@@ -12,7 +12,13 @@ co-developed under the model described in
 "is your TS verifier as featureful as the Go one of the same
 version?" question answerable at a glance.
 
-## [Unreleased]
+## [0.17.0] — 2026-12-07
+
+Released together with dnsdata-go and dnsdata-rs 0.17.0. A secure
+negative answer carries the SOA it came with and its negative-caching
+TTL, and each alias hop its record's TTL (dnsdata-go UP-025). New
+fields only; no existing field changes its name or meaning, hence a
+minor release.
 
 ### Added
 
