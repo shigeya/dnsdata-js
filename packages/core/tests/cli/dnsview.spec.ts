@@ -11,8 +11,10 @@ import { ResolverResponse } from '../../src/resolver/response';
 import { RRTypeName } from '../../src/types/dns_type_table';
 import { Resolver, Result, Verdict, Verifier } from '../../src/verifier';
 import {
-    Config, EXIT_OK, EXIT_QUERY_ERROR, EXIT_USAGE, Env, parse_duration_ms, run,
+    Config, EXIT_OK, EXIT_QUERY_ERROR, EXIT_USAGE, Env, Transport, net_resolver, parse_duration_ms, run,
 } from '../../src/cli/dnsview';
+import { DoTAllServersFailedError } from '../../src/resolver/dot';
+import { DoHAllProvidersFailedError } from '../../src/resolver/doh';
 import { readZone } from '../resolver/memory/helpers';
 
 const signedDir = path.join(__dirname, '..', 'testdata', 'signed');
@@ -188,6 +190,7 @@ describe('dnsview output', () => {
             now: () => new Date(),
             new_resolver: (cfg) => { got = cfg; return failing('offline'); },
         });
+        expect(got?.transport).toBe('udp');
         expect(got?.server).toBe('[2001:db8::53]:53');
         expect(got?.cd).toBe(true);
         expect(got?.timeout_ms).toBe(3000);
@@ -213,6 +216,50 @@ describe('dnsview output', () => {
             expect(lines(out.stdout)[0].result?.verdict).toBe(Verdict.Secure);
             expect(askedWWWDS).toBe(wantWWWDS);
         });
+
+    // Each transport normalises -server in its own way, and the line's
+    // "server" is the normalised form (dnsdata-go UP-023).
+    it.each([
+        ['udp', '192.0.2.53', '192.0.2.53:53'],
+        ['dot', 'dns.example', 'dns.example:853'],
+        ['dot', '2001:db8::53', '[2001:db8::53]:853'],
+        ['dot', '192.0.2.53:8853', '192.0.2.53:8853'],
+        ['doh', 'https://dns.example/dns-query', 'https://dns.example/dns-query'],
+    ] as const)('-transport %s -server %s reaches the resolver as %s', async (transport, server, normalised) => {
+        let got: Config | undefined;
+        let stdout = '';
+        await run(['-transport', transport, '-server', server, 'x.test.'], {
+            stdout: (t) => { stdout += t; },
+            stderr: () => undefined,
+            now: () => vectorClock,
+            new_resolver: (cfg) => { got = cfg; return failing('offline'); },
+        });
+        expect(got?.transport).toBe(transport);
+        expect(got?.server).toBe(normalised);
+        expect(lines(stdout)[0].server).toBe(normalised);
+    });
+});
+
+// The command's own factory builds the client of the transport. Each is
+// pointed at a closed loopback port, so the query fails at once with the
+// error of that client.
+describe('dnsview net_resolver', () => {
+    function configFor(transport: Transport, server: string): Config {
+        return {
+            transport, server, anchors: parseRootAnchors(read('root-anchors.json')), cd: false,
+            cut_discovery: 'label', timeout_ms: 1000, queries: [],
+        };
+    }
+
+    it('builds a DoT client for dot', async () => {
+        const r = net_resolver(configFor('dot', '127.0.0.1:1'));
+        await expect(r.query('x.test.', 1)).rejects.toBeInstanceOf(DoTAllServersFailedError);
+    });
+
+    it('builds a DoH client with the one URL for doh', async () => {
+        const r = net_resolver(configFor('doh', 'https://127.0.0.1:1/dns-query'));
+        await expect(r.query('x.test.', 1)).rejects.toBeInstanceOf(DoHAllProvidersFailedError);
+    });
 });
 
 // NAME goes to validate() as typed. The verifier lower-cases it and adds
@@ -264,6 +311,9 @@ describe('dnsview usage', () => {
         ['flag without value', ['-server']],
         ['bad boolean', ['-cd=maybe', '-server', '192.0.2.53', 'x.test.']],
         ['bad cut discovery', ['-server', '192.0.2.53', '-cut-discovery', 'zone', 'x.test.']],
+        ['unknown transport', ['-server', '192.0.2.53', '-transport', 'tcp', 'x.test.']],
+        ['doh without a URL', ['-server', '192.0.2.53', '-transport', 'doh', 'x.test.']],
+        ['doh over http', ['-server', 'http://192.0.2.53/dns-query', '-transport', 'doh', 'x.test.']],
     ])('%s', async (_name, argv) => {
         const out = await runWith(null, vectorClock, ...argv);
         expect(out.code).toBe(EXIT_USAGE);

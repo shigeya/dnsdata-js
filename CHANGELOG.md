@@ -12,6 +12,22 @@ co-developed under the model described in
 "is your TS verifier as featureful as the Go one of the same
 version?" question answerable at a glance.
 
+## [Unreleased]
+
+### Added
+
+- `dnsview -transport udp|dot|doh` chooses how the queries reach the
+  server (dnsdata-go UP-023). `udp`, the default, is plain DNS as
+  before (UDP, TCP on truncation; `-server` is `ip` or `ip:port`, port
+  53). `dot` is DNS over TLS (`-server` is `host` or `host:port`, port
+  853; a bare IPv6 address is bracketed; the certificate must match the
+  host). `doh` is DNS over HTTPS (`-server` is an `https://` URL, used as
+  the only provider). The line's `"server"` is the server as normalised
+  for its transport; `-cd` applies to every transport; DoT and DoH trust
+  the system roots. An unknown transport, or `doh` without an `https://`
+  URL, is a usage error (exit 2). Without `-transport` the arguments,
+  lines and exit codes are unchanged. Same in dnsdata-go and dnsdata-rs.
+
 ## [0.19.0] — 2026-12-07
 
 Released together with dnsdata-go and dnsdata-rs 0.19.0. The verifier
