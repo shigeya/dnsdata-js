@@ -12,7 +12,11 @@ co-developed under the model described in
 "is your TS verifier as featureful as the Go one of the same
 version?" question answerable at a glance.
 
-## [Unreleased]
+## [0.20.0] — 2026-12-08
+
+Released together with dnsdata-go and dnsdata-rs 0.20.0. `dnsview`
+chooses its transport (dnsdata-go UP-023), as dnsdata-rs's already did.
+The library is unchanged, hence a minor release.
 
 ### Added
 
