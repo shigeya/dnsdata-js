@@ -6,11 +6,12 @@ import { SigStatus } from '../dnssec/sigcheck';
 import { StringToRRType } from '../types/dns_type_table';
 import { last_n_labels, rrsig_labels, wildcard_at } from '../dnssec/dnssec_util';
 import { HopOutcome, Result, SigCheck, WildcardInfo } from './result';
-import { find_covering_nsec3, is_strict_subdomain } from './leaf_negative';
+import { find_covering_nsec3 } from './leaf_negative';
 import {
     Denial,
     nsec_candidates,
     nsec_covers,
+    nsec_shows_empty_non_terminal,
     nsec3_candidates,
     opt_out_outcome,
     opt_out_span,
@@ -108,7 +109,7 @@ export function prove_qname_non_existence(z: DNSSecZone, zone_name: string, next
     // NSEC first.
     for (const c of nsec_candidates(z)) {
         if (!nsec_covers(c, zone_name, next_closer)) continue;
-        if (is_strict_subdomain(c.nsec.next_domain, next_closer)) continue;
+        if (nsec_shows_empty_non_terminal(c, next_closer)) continue;
         if (!verifies_in(z, zone_name, c.owner, TYPE_NSEC)) continue;
         return { reason: `NSEC at ${c.owner} covers next-closer ${next_closer}` };
     }

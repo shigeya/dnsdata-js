@@ -21,6 +21,10 @@ const TYPE_NSEC3 = StringToRRType('NSEC3');
 // The largest NSEC3 Flags value defined: Opt-Out alone.
 const MAX_NSEC3_FLAGS = 1;
 
+// The range of QTYPEs and Meta-TYPEs (RFC 6895 §3.1).
+const FIRST_META_TYPE = 128;
+const LAST_META_TYPE = 255;
+
 // nsec_candidates pairs each NSEC handler in z with its owner name so
 // canonical comparisons stay as plain string ops.
 export interface NsecCandidate {
@@ -138,17 +142,35 @@ export function nsec_covers(c: NsecCandidate, zone_name: string, name: string): 
         (denies_below(c.nsec, zone_name, c.owner) || !is_strict_subdomain(name, c.owner));
 }
 
+// is_qtype_or_meta reports whether t is in the range set aside for QTYPEs
+// and Meta-TYPEs, such as * (RFC 6895 §3.1). A type bitmap never lists one
+// (RFC 4034 §4.1.2), so its absence there says nothing about the data at
+// the name (RFC 6840 §4.2).
+function is_qtype_or_meta(t: number): boolean {
+    return FIRST_META_TYPE <= t && t <= LAST_META_TYPE;
+}
+
 // nsec_denies_type reports whether c, a record of the zone named
-// zone_name, is at name and proves that qtype is not.
+// zone_name, is at name and proves that qtype is not. It proves so for no
+// QTYPE or Meta-TYPE: a name with an NSEC has records.
 export function nsec_denies_type(c: NsecCandidate, zone_name: string, name: string, qtype: number): boolean {
-    return c.nsec.matches_name(c.owner, name) && c.nsec.proves_no_data(qtype) &&
-        denies_type_at(c.nsec, zone_name, name, qtype);
+    return !is_qtype_or_meta(qtype) && c.nsec.matches_name(c.owner, name) &&
+        c.nsec.proves_no_data(qtype) && denies_type_at(c.nsec, zone_name, name, qtype);
+}
+
+// nsec_shows_empty_non_terminal reports whether c, which covers name,
+// proves it to be an empty non-terminal, a name that exists without
+// records: its next name is below it (RFC 4592 §2.2.2).
+export function nsec_shows_empty_non_terminal(c: NsecCandidate, name: string): boolean {
+    return is_strict_subdomain(c.nsec.next_domain, name);
 }
 
 // nsec3_denies_type reports whether c, a record of the zone named
 // zone_name already known to match H(name), proves that qtype is not at
-// name.
+// name. A QTYPE or Meta-TYPE is denied only by an empty bitmap, that of an
+// empty non-terminal.
 export function nsec3_denies_type(c: Nsec3Candidate, zone_name: string, name: string, qtype: number): boolean {
+    if (is_qtype_or_meta(qtype) && c.nsec3.covered_types.length > 0) return false;
     return c.nsec3.proves_no_data(qtype) && denies_type_at(c.nsec3, zone_name, name, qtype);
 }
 

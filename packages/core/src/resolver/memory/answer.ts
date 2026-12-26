@@ -65,13 +65,13 @@ function existing(idx: ZoneIndex, name: string, qtype: number): ResolverResponse
 }
 
 // missing answers a name that does not exist: wildcard synthesis when
-// `*.<closest encloser>` exists (RFC 4035 §3.1.3.3), NXDOMAIN otherwise.
-// A wildcard CNAME is synthesised for a query of any type
-// (RFC 4592 §3.3.3).
+// `*.<closest encloser>` exists (RFC 4035 §3.1.3.3), NODATA when that is
+// an empty non-terminal (RFC 4592 §2.2.2), NXDOMAIN otherwise. A wildcard
+// CNAME is synthesised for a query of any type (RFC 4592 §3.3.3).
 function missing(idx: ZoneIndex, name: string, qtype: number): ResolverResponse {
     const ce = idx.closest_encloser(name);
     const wildcard = wildcard_of(ce);
-    if (idx.records(wildcard).length === 0) {
+    if (!idx.has_name(wildcard)) {
         return negative(idx, RCODE_NXDOMAIN, nx_domain_proof(idx, name, ce));
     }
     const proof = next_closer_proof(idx, name, ce);

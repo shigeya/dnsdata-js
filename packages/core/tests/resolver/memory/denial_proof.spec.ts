@@ -47,6 +47,13 @@ const HONEST: ReadonlyArray<readonly [string, string, string, string, string, st
     ['q.wc.test.', 'A', SECURE, SECURE, OPT_OUT + 'q.wc.test.'],
     ['r.q.wc.test.', 'A', SECURE, SECURE, OPT_OUT + 'q.wc.test.'],
     ['q.wc.test.', 'MX', NODATA, NODATA, OPT_OUT + 'q.wc.test.'],
+    // A wildcard that is an empty non-terminal exists (RFC 4592 §2.2.2), so
+    // the names it applies to have no data but are not NXDOMAIN.
+    ['q.we.test.', 'A', NODATA, NODATA, OPT_OUT + 'q.we.test.'],
+    ['r.q.we.test.', 'A', NODATA, NODATA, OPT_OUT + 'q.we.test.'],
+    ['*.we.test.', 'A', NODATA, NODATA, NODATA],
+    ['s.*.we.test.', 'A', SECURE, SECURE, SECURE],
+    ['r.*.we.test.', 'A', NXDOMAIN, NXDOMAIN, OPT_OUT + 'r.*.we.test.'],
     // Aliases.
     ['d.test.', 'A', NODATA, NODATA, NODATA],
     ['d.test.', 'DNAME', SECURE, SECURE, SECURE],
@@ -87,6 +94,39 @@ const HONEST: ReadonlyArray<readonly [string, string, string, string, string, st
     ['www.unsigned.', 'A', NO_DS + 'unsigned.', NO_DS + 'unsigned.', OPT_OUT + 'unsigned.'],
 ];
 
+// Types of the range RFC 6895 §3.1 sets aside for QTYPEs and Meta-TYPEs,
+// which a type bitmap never lists (RFC 4034 §4.1.2), and the types on
+// either side of it.
+const BELOW_META = 'TYPE127';
+const FIRST_META = 'TYPE128';
+const AXFR = 'TYPE252';
+const ANY = 'TYPE255';
+const ABOVE_META = 'TYPE256';
+
+// meta_cases are [qname, qtype, outcome] for an answer that holds every
+// denial record of test.
+function meta_cases(opt_out: boolean): Array<[string, string, RegExp]> {
+    const always: Array<[string, string, RegExp]> = [
+        ['www.test.', BELOW_META, /^secure-nodata$/],
+        ['www.test.', ABOVE_META, /^secure-nodata$/],
+        ['ent.test.', ANY, /^secure-nodata$/],
+        ['*.we.test.', ANY, /^secure-nodata$/],
+    ];
+    if (opt_out) {
+        return [
+            ...always,
+            ['q.w.test.', ANY, /^(indeterminate$|bogus |insecure opt-out q\.w\.test\.$)/],
+            ['nope.test.', ANY, /^insecure opt-out nope\.test\.$/],
+        ];
+    }
+    return [
+        ...always,
+        ['q.w.test.', ANY, REJECTED],
+        ['q.we.test.', ANY, /^secure-nodata$/],
+        ['nope.test.', ANY, /^secure-nxdomain$/],
+    ];
+}
+
 describe.each(MODES)('denial proofs, cutDiscovery %s', (mode) => {
     describe.each(DENIAL_KINDS)('$name', (kind) => {
         const w = build_denial_zones(kind);
@@ -115,6 +155,28 @@ describe.each(MODES)('denial proofs, cutDiscovery %s', (mode) => {
                 },
             };
             expect(outcome(await validate(w, resolver, mode, 'child.test.', 'DS'))).toMatch(REJECTED);
+        });
+
+        // A record that shows which types are at a name does not show that
+        // a query for * has no data there (RFC 6840 §4.2), be it alone or
+        // next to every RRset of the name, which is what a server that
+        // answers * gives.
+        it.each(['www.test.', '*.w.test.', 'test.', 'www.child.test.'])(
+            'does not deny a type no bitmap lists at %s', async (qname) => {
+                const all = [...w.tld.all_records()].filter((rr) => rr.label === qname);
+                for (const qtype of [FIRST_META, AXFR, ANY]) {
+                    for (const records of [denials(w), [...all, ...denials(w)]]) {
+                        const res = await run_script(w, mode, { qname, qtype, records });
+                        expect([qtype, outcome(res)]).toEqual([qtype, expect.stringMatching(REJECTED)]);
+                    }
+                }
+            });
+
+        // That a name has no records at all, or does not exist, is still
+        // proven, and so are the types on either side of the range.
+        it.each(meta_cases(kind.optOut))('answers %s %s with every denial', async (qname, qtype, want) => {
+            const res = await run_script(w, mode, { qname, qtype, records: denials(w) });
+            expect(outcome(res)).toMatch(want);
         });
     });
 

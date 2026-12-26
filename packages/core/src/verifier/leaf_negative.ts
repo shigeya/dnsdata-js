@@ -17,6 +17,7 @@ import {
     denies_below,
     nsec_covers,
     nsec_denies_type,
+    nsec_shows_empty_non_terminal,
     nsec3_denies_type,
     opt_out_span,
     verifies_in,
@@ -29,7 +30,10 @@ const TYPE_NSEC3 = StringToRRType('NSEC3');
 // prove_no_data_with_nsec accepts three NODATA shapes: a matching NSEC
 // without qtype; an empty non-terminal (a covering NSEC whose next name
 // is below qname); and wildcard NODATA (RFC 4035 §3.1.3.4: qname is
-// covered, and the NSEC matching *.<closest encloser> lacks qtype).
+// covered, and the NSEC matching *.<closest encloser> lacks qtype, or an
+// NSEC shows that wildcard to be an empty non-terminal itself). For a
+// QTYPE or Meta-TYPE, which no bitmap lists, only the proofs that there are
+// no records at all count (nsec_denies_type).
 export function prove_no_data_with_nsec(z: DNSSecZone, zone_name: string, qname: string, qtype: number): string | null {
     const cands = nsec_candidates(z);
     const match = find_nsec(z, zone_name, cands,
@@ -40,7 +44,7 @@ export function prove_no_data_with_nsec(z: DNSSecZone, zone_name: string, qname:
 
     const covering = find_nsec(z, zone_name, cands, c => nsec_covers(c, zone_name, qname));
     if (!covering) return null;
-    if (is_strict_subdomain(covering.nsec.next_domain, qname)) {
+    if (nsec_shows_empty_non_terminal(covering, qname)) {
         return `NSEC at ${covering.owner} covers empty non-terminal ${qname} (next name ${covering.nsec.next_domain} is below it)`;
     }
 
@@ -48,7 +52,8 @@ export function prove_no_data_with_nsec(z: DNSSecZone, zone_name: string, qname:
     if (ce === '') return null;
     const wildcard = wildcard_at(ce);
     const wc = find_nsec(z, zone_name, cands,
-        c => nsec_denies_type(c, zone_name, wildcard, qtype));
+        c => nsec_denies_type(c, zone_name, wildcard, qtype) ||
+            (nsec_covers(c, zone_name, wildcard) && nsec_shows_empty_non_terminal(c, wildcard)));
     if (!wc) return null;
     return `NSEC at ${covering.owner} covers ${qname}, NSEC at ${wc.owner} asserts wildcard ${wildcard} exists without ${qtype_mnemonic(qtype)}`;
 }
@@ -82,14 +87,14 @@ export function prove_no_data_with_nsec3(z: DNSSecZone, zone_name: string, qname
 // derived from the covering NSEC and qname: the longest ancestor of
 // qname that is also an ancestor of the NSEC's owner or next_domain.
 //
-// A covering NSEC whose next name is below qname proves qname is an
-// empty non-terminal, and an NSEC matching the wildcard proves the
-// wildcard exists; neither is NXDOMAIN.
+// A covering NSEC whose next name is below qname, or below the wildcard,
+// proves that name to be an empty non-terminal, and an NSEC matching the
+// wildcard proves the wildcard exists; none of them is NXDOMAIN.
 export function prove_nx_domain_with_nsec(z: DNSSecZone, zone_name: string, qname: string): string | null {
     const cands = nsec_candidates(z);
 
     const covering = find_nsec(z, zone_name, cands, c => nsec_covers(c, zone_name, qname));
-    if (!covering || is_strict_subdomain(covering.nsec.next_domain, qname)) return null;
+    if (!covering || nsec_shows_empty_non_terminal(covering, qname)) return null;
 
     // Both endpoints of the covering NSEC exist as zone names, so any
     // common ancestor with qname must also exist in the zone.
@@ -97,7 +102,8 @@ export function prove_nx_domain_with_nsec(z: DNSSecZone, zone_name: string, qnam
     if (ce === '' || equal_canonical_names(ce, qname)) return null;
     const wildcard = wildcard_at(ce);
 
-    const denial = find_nsec(z, zone_name, cands, c => nsec_covers(c, zone_name, wildcard));
+    const denial = find_nsec(z, zone_name, cands,
+        c => nsec_covers(c, zone_name, wildcard) && !nsec_shows_empty_non_terminal(c, wildcard));
     if (!denial) return null;
     return `NSEC at ${covering.owner} covers ${qname}, NSEC at ${denial.owner} denies wildcard ${wildcard}`;
 }
