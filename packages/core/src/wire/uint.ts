@@ -21,6 +21,14 @@ export function read_uint(text: string | undefined, bits: UintBits, radix: 10 | 
     return n < 2 ** bits ? n : null;
 }
 
+// check_uint returns n, given as the number of the field named what, if a
+// field of the given width holds it. Throws DNSZonePresentationFormatError
+// for a negative number, a fraction, NaN or a number that is too large.
+export function check_uint(n: number, bits: UintBits, what: string): number {
+    if (Number.isInteger(n) && n >= 0 && n < 2 ** bits) return n;
+    throw new DNSZonePresentationFormatError(`${what}: ${n} is not a number of ${bits} bits`);
+}
+
 // parse_uint is read_uint for the field named what of a record. Throws
 // DNSZonePresentationFormatError where read_uint returns null.
 export function parse_uint(text: string | undefined, bits: UintBits, what: string, radix: 10 | 16 = 10): number {

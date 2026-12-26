@@ -1,5 +1,6 @@
 // A number in a presentation form is read only when its field holds it.
 
+import { DNSZonePresentationFormatError } from '../../src/dns_exception';
 import { registerAllHandlers } from '../../src/index';
 import { WireBuilder } from '../../src/wire/dns_wire_util';
 import { parse_uint, read_uint } from '../../src/wire/uint';
@@ -71,6 +72,29 @@ describe('the numbers of RDATA', () => {
 
     it('a whole record still encodes', () => {
         expect(encode('DNSKEY', KEY)).toEqual(Uint8Array.of(0, 7, 1, 1, 3, 13, 0, 1, 2));
+    });
+});
+
+// The TTL, class and type of a record given as numbers: only what their
+// fields hold.
+describe('the numbers of a record', () => {
+    const make = (ttl: number, rrclass: number, type: number): ResourceRecord =>
+        new ResourceRecord('a.test.', ttl, rrclass, type, '192.0.2.1');
+
+    it('takes the smallest and the largest of each field', () => {
+        expect(() => [make(0, 0, 0), make(MAX_UINT32, 65535, 65535)]).not.toThrow();
+    });
+
+    it.each([-5, NaN, 1.5, Infinity, 2 ** 32, 2 ** 32 + 1])('refuses %p for each field', (n) => {
+        expect(() => make(n, 1, 1)).toThrow(DNSZonePresentationFormatError);
+        expect(() => make(3600, n, 1)).toThrow(DNSZonePresentationFormatError);
+        expect(() => make(3600, 1, n)).toThrow(DNSZonePresentationFormatError);
+    });
+
+    it.each([65536, 65537])('refuses %i for the class and the type', (n) => {
+        expect(() => make(n, 1, 1)).not.toThrow();
+        expect(() => make(3600, n, 1)).toThrow(DNSZonePresentationFormatError);
+        expect(() => make(3600, 1, n)).toThrow(DNSZonePresentationFormatError);
     });
 });
 

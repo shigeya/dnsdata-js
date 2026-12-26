@@ -6,7 +6,7 @@ import { WireBuilder } from '../wire/dns_wire_util';
 import { domain_name2wire } from '../wire/dns_wire';
 import { canonical_name } from '../wire/canonical_name';
 import { is_fully_qualified } from '../wire/escape';
-import { read_uint, type UintBits } from '../wire/uint';
+import { check_uint, read_uint, type UintBits } from '../wire/uint';
 import { rdata_to_string, format_generic_rdata } from '../wire/rdata_decoder';
 import { StringToRRType, StringToRRClass, RRTypeName, RRClassName } from '../types/dns_type_table';
 import { DNSZoneRDataFormatError } from '../dns_exception';
@@ -228,12 +228,16 @@ export class ResourceRecord {
     // rdata, when given, is the RDATA the record was read off the wire
     // as (copied); get_wire_body falls back to it. Prefer
     // new_resource_record_with_rdata, which checks its length.
+    //
+    // Throws DNSZonePresentationFormatError when ttl is not an integer of
+    // 32 bits, or rrclass or type, given as a number, not one of 16 bits:
+    // the fields of a record hold no other.
     constructor(label: string, ttl: number, rrclass: string | ns_class, type: string | ns_type, value: string,
                 rdata?: Uint8Array) {
         this.label = label;
-        this.ttl = ttl;
-        this.rrclass = typeof rrclass === 'string' ? StringToRRClass(rrclass) : rrclass;
-        this.type = typeof type === 'string' ? StringToRRType(type) : type;
+        this.ttl = check_uint(ttl, 32, 'TTL');
+        this.rrclass = typeof rrclass === 'string' ? StringToRRClass(rrclass) : check_uint(rrclass, 16, 'class');
+        this.type = typeof type === 'string' ? StringToRRType(type) : check_uint(type, 16, 'type');
         this.value = value;
         this.received_rdata = rdata === undefined ? null : Uint8Array.from(rdata);
     }

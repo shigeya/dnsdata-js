@@ -102,6 +102,11 @@ a minor release.
   that does not exist. A name with a character above U+00FF, which stands for
   no octet, is an error when it is encoded (`DNSWireError`); the character was
   cut to its low 8 bits.
+- `ResourceRecord` throws a `DNSZonePresentationFormatError` for a TTL that
+  is not an integer from 0 to 2^32-1, or a class or type, given as a number,
+  that is not one from 0 to 65535. The signature was checked over the low
+  bits of such a class, and `Result.answer` held the class and the TTL as
+  given.
 - An RRset with records of more than one class does not verify, and
   `sign_zone` throws a `SignerError` for one.
 - Only the RRSIGs by the zone the verifier walked to are checked; for a DS
