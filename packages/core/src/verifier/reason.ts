@@ -43,7 +43,9 @@ export enum ReasonCode {
     TrustAnchorMismatch = 'trust-anchor-mismatch',
     // No child DNSKEY matches a parent DS → VerifierDSMismatchError.
     DSMismatch = 'ds-mismatch',
-    // An rrset that must be signed has no RRSIG → VerifierSigInvalidError.
+    // An rrset that must be signed has no RRSIG by the zone it was looked
+    // up in (an RRSIG by another signer is not checked) →
+    // VerifierSigInvalidError.
     NoRRSIG = 'no-rrsig',
     // No DNSKEY matches the RRSIGs (signer, key tag, algorithm), or the
     // key is not authenticated → VerifierSigInvalidError.
@@ -155,15 +157,18 @@ export interface RRSetCheck {
     sigs: SigCheck[];
 }
 
-// check_rrset verifies (name, rrtype) in z under mode with "any-valid"
-// semantics (RFC 4035 §5.3.3), keeping each RRSIG's outcome. When the
-// check cannot be carried out (no RRSIG verified and one met an error)
-// it throws: VerifierUnsupportedAlgoError carrying result, with
-// result.reasonCode set, when every RRSIG used an unsupported
-// algorithm, otherwise a VerifierError naming the cause.
-export function check_rrset(v: Verifier, z: DNSSecZone, name: string, rrtype: number, mode: KeyVerifyMode,
-                            result: Result): RRSetCheck {
-    const results = z.check_rrset(name, rrtype, mode);
+// check_rrset verifies (name, rrtype) in z, the zone named zone_name,
+// under mode with "any-valid" semantics (RFC 4035 §5.3.3), keeping each
+// RRSIG's outcome. Only the RRSIGs whose signer is zone_name are checked
+// (RFC 4035 §5.3.1): one by another signer is not listed, and an rrset
+// with no other is ReasonCode.NoRRSIG. When the check cannot be carried
+// out (no RRSIG verified and one met an error) it throws:
+// VerifierUnsupportedAlgoError carrying result, with result.reasonCode
+// set, when every RRSIG used an unsupported algorithm, otherwise a
+// VerifierError naming the cause.
+export function check_rrset(v: Verifier, z: DNSSecZone, zone_name: string, name: string, rrtype: number,
+                            mode: KeyVerifyMode, result: Result): RRSetCheck {
+    const results = z.check_rrset(name, rrtype, mode, zone_name);
     const { verified, error } = rrset_verified(results);
     const sigs = sig_checks(name, results);
     const check: RRSetCheck = verified ? { ok: true, sigs } : { ok: false, code: sig_failure_code(results), sigs };

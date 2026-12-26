@@ -247,7 +247,7 @@ function insecure_below(zone: DNSSecZone, zoneName: string, qname: string): HopO
             below = equal_canonical_names(name, zoneName);
             continue;
         }
-        const d = no_ds_descent(zone, name);
+        const d = no_ds_descent(zone, zoneName, name);
         if (d.status === 'insecure') {
             return { verdict: Verdict.Insecure, insecureAt: name, insecureReason: d.reason, reasonCode: d.code };
         }
@@ -272,7 +272,7 @@ async function validate_root(v: Verifier, result: Result, signal?: AbortSignal):
             ReasonCode.TrustAnchorMismatch);
     }
     trust_keys(rootZone, rootKSKs);
-    const check = check_rrset(v, rootZone, '.', TYPE_DNSKEY, KeyVerifyMode.KSK, result);
+    const check = check_rrset(v, rootZone, '.', '.', TYPE_DNSKEY, KeyVerifyMode.KSK, result);
     if (!check.ok) {
         add_step(v, result, summarize_zone('.', rootZone, null, null, check.sigs));
         return bogus_outcome('.', 'root DNSKEY rrset signature did not verify', check.code);
@@ -315,9 +315,9 @@ type Descent =
 async function descend_into(v: Verifier, parentZone: DNSSecZone, parentName: string, childName: string,
                             result: Result, signal?: AbortSignal): Promise<Descent> {
     const dsCount = await load_records(v, parentZone, childName, TYPE_DS, result, signal);
-    if (dsCount === 0) return no_ds_descent(parentZone, childName);
+    if (dsCount === 0) return no_ds_descent(parentZone, parentName, childName);
 
-    const dsCheck = check_rrset(v, parentZone, childName, TYPE_DS, KeyVerifyMode.None, result);
+    const dsCheck = check_rrset(v, parentZone, parentName, childName, TYPE_DS, KeyVerifyMode.None, result);
     if (!dsCheck.ok) {
         return {
             status: 'bogus', reason: `DS rrset for ${childName} did not verify under ${parentName}`,
@@ -343,7 +343,7 @@ async function descend_into(v: Verifier, parentZone: DNSSecZone, parentName: str
     if (!Array.isArray(match)) return { status: 'bogus', ...match, zone, sigs: dsCheck.sigs };
     trust_keys(zone, match);
 
-    const dnskeyCheck = check_rrset(v, zone, childName, TYPE_DNSKEY, KeyVerifyMode.KSK, result);
+    const dnskeyCheck = check_rrset(v, zone, childName, childName, TYPE_DNSKEY, KeyVerifyMode.KSK, result);
     const sigs = [...dsCheck.sigs, ...dnskeyCheck.sigs];
     if (!dnskeyCheck.ok) {
         return {
@@ -354,17 +354,17 @@ async function descend_into(v: Verifier, parentZone: DNSSecZone, parentName: str
     return { status: 'descended', zone, ksk: signing_ksk(match, dnskeyCheck.sigs), sigs };
 }
 
-// no_ds_descent classifies a childName for which parentZone returned no
-// DS: an Insecure delegation when a no-DS proof verifies, otherwise not
-// a zone cut.
-function no_ds_descent(parentZone: DNSSecZone, childName: string): Descent {
+// no_ds_descent classifies a childName for which parentZone, the zone
+// named parentName, returned no DS: an Insecure delegation when a no-DS
+// proof verifies, otherwise not a zone cut.
+function no_ds_descent(parentZone: DNSSecZone, parentName: string, childName: string): Descent {
     // A name below a DNAME is never a zone cut (RFC 6672 §2.4), and
     // denial records for the DNAME owner say nothing about it
     // (RFC 6840 §4.1). Leaf resolution follows the DNAME.
     if (below_dname(parentZone, childName)) return { status: 'no-cut' };
     // RFC 4035 §5.4 / RFC 5155 §8.9: a valid proof that no DS exists
     // classifies this delegation as Insecure.
-    const proof = no_ds_proof(parentZone, childName);
+    const proof = no_ds_proof(parentZone, parentName, childName);
     return proof ? { status: 'insecure', reason: proof.reason, code: proof.code } : { status: 'no-cut' };
 }
 
@@ -388,13 +388,13 @@ async function resolve_leaf(v: Verifier, currentZone: DNSSecZone, currentName: s
         if (hop) return hop;
     }
     if (added > 0) {
-        const check = check_rrset(v, currentZone, qname, qtype, KeyVerifyMode.None, result);
+        const check = check_rrset(v, currentZone, currentName, qname, qtype, KeyVerifyMode.None, result);
         add_zone_sigs(v, result, currentName, check.sigs);
         if (!check.ok) {
             return bogus_outcome(currentName,
                 `RRSIG over ${qname}/${qtype_mnemonic(qtype)} did not verify under ${currentName}`, check.code);
         }
-        const answer = build_answer(currentZone, qname, qtype);
+        const answer = build_answer(currentZone, currentName, qname, qtype);
         // Verified. RFC 4035 §5.3.2: if the covering RRSIG's Labels
         // field indicates wildcard synthesis, §5.3.4 also requires
         // a proof that the next-closer name does not exist —
@@ -425,12 +425,12 @@ async function resolve_leaf(v: Verifier, currentZone: DNSSecZone, currentName: s
     if (cname) return cname;
 
     // No alias — fall back to negative-existence proofs.
-    const noData = prove_no_data(currentZone, qname, qtype);
+    const noData = prove_no_data(currentZone, currentName, qname, qtype);
     if (noData) {
         return { verdict: Verdict.SecureNoData, negativeReason: noData,
                  negativeSoa: negative_soa(currentZone, currentName) };
     }
-    const nxDomain = prove_nx_domain(currentZone, qname);
+    const nxDomain = prove_nx_domain(currentZone, currentName, qname);
     if (nxDomain) {
         return { verdict: Verdict.SecureNXDomain, negativeReason: nxDomain,
                  negativeSoa: negative_soa(currentZone, currentName) };

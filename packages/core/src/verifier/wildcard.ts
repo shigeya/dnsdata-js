@@ -9,6 +9,7 @@ import { HopOutcome, WildcardInfo } from './result';
 import {
     nsec_candidates,
     nsec3_candidates,
+    verifies_in,
 } from './negative';
 import { ReasonCode, bogus_outcome } from './reason';
 
@@ -31,7 +32,7 @@ export interface WildcardCheck {
 export function proven_wildcard(z: DNSSecZone, zone_name: string, owner: string, rrtype: number): WildcardCheck {
     const wc = detect_wildcard(z, owner, rrtype);
     if (!wc) return {};
-    const proof = prove_qname_non_existence(z, wc.nextCloser);
+    const proof = prove_qname_non_existence(z, zone_name, wc.nextCloser);
     if (!proof) {
         return {
             bogus: bogus_outcome(zone_name,
@@ -74,17 +75,18 @@ export function detect_wildcard(z: DNSSecZone, qname: string, qtype: number): Om
 // attacker could replay the wildcard rrset for a name that actually
 // has its own rrset.
 //
-// Two proof shapes are accepted:
-//   - An NSEC whose range covers nextCloser, signed under z's keys.
-//   - An NSEC3 whose range covers H(nextCloser), signed under z's keys.
+// Two proof shapes are accepted, each signed under the keys of z, the
+// zone named zone_name, by an RRSIG whose signer is zone_name:
+//   - An NSEC whose range covers nextCloser.
+//   - An NSEC3 whose range covers H(nextCloser).
 //
 // Returns a short, human-readable reason string on success, or null
 // when no usable proof is present.
-export function prove_qname_non_existence(z: DNSSecZone, next_closer: string): string | null {
+export function prove_qname_non_existence(z: DNSSecZone, zone_name: string, next_closer: string): string | null {
     // NSEC first.
     for (const c of nsec_candidates(z)) {
         if (!c.nsec.covers_name(c.owner, next_closer)) continue;
-        if (!z.verify_rrset(c.owner, TYPE_NSEC)) continue;
+        if (!verifies_in(z, zone_name, c.owner, TYPE_NSEC)) continue;
         return `NSEC at ${c.owner} covers next-closer ${next_closer}`;
     }
     // NSEC3.
@@ -94,7 +96,7 @@ export function prove_qname_non_existence(z: DNSSecZone, next_closer: string): s
             target = DNSRR_NSEC3.compute_hash(next_closer, c.nsec3.hash_algorithm, c.nsec3.iterations, c.nsec3.salt);
         } catch { continue; }
         if (!c.nsec3.covers_hash(c.ownerHash, target)) continue;
-        if (!z.verify_rrset(c.owner, TYPE_NSEC3)) continue;
+        if (!verifies_in(z, zone_name, c.owner, TYPE_NSEC3)) continue;
         return `NSEC3 at ${c.owner} covers hash of next-closer ${next_closer}`;
     }
     return null;

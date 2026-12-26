@@ -16,9 +16,10 @@ import { rfc3339 } from './sigcheck';
 // Octets of RDLENGTH in front of the RDATA written by get_wire_body.
 const RDLENGTH_OCTETS = 2;
 
-// build_answer describes the (qname, qtype) RRset of z, which has just
-// verified, with every RRSIG over it that verifies on its own.
-export function build_answer(z: DNSSecZone, qname: string, qtype: number): Answer {
+// build_answer describes the (qname, qtype) RRset of z, the zone named
+// zone_name, which has just verified, with every RRSIG over it by
+// zone_name that verifies on its own.
+export function build_answer(z: DNSSecZone, zone_name: string, qname: string, qtype: number): Answer {
     const records: AnswerRecord[] = z.find_rrset(qname, qtype).map((rr) => {
         const b = new WireBuilder();
         try {
@@ -35,7 +36,7 @@ export function build_answer(z: DNSSecZone, qname: string, qtype: number): Answe
             rdata: Buffer.from(b.build().subarray(RDLENGTH_OCTETS)).toString('base64'),
         };
     });
-    const signatures: AnswerSignature[] = z.find_rrsigs(qname, qtype)
+    const signatures: AnswerSignature[] = z.find_rrsigs(qname, qtype, zone_name)
         .filter((sig) => z.check_rrsig(qname, qtype, sig, KeyVerifyMode.None).status === SigStatus.Verified)
         .map((sig) => ({
             keyTag: sig.key_tag,

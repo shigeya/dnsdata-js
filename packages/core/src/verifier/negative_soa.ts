@@ -1,8 +1,9 @@
 // The SOA behind a secure negative answer.
 // Ports dnsdata-go `verifier/negative_soa.go` (UP-025).
 
-import { DNSSecZone, KeyVerifyMode } from '../dnssec/dnssec_zone';
+import { DNSSecZone } from '../dnssec/dnssec_zone';
 import { StringToRRType } from '../types/dns_type_table';
+import { verifies_in } from './negative';
 import type { NegativeSOA } from './result';
 
 const TYPE_SOA = StringToRRType('SOA');
@@ -31,12 +32,13 @@ export function negative_soa(z: DNSSecZone, zoneName: string): NegativeSOA | und
     return { zone: zoneName, ttl, minimum, negativeTtl: Math.min(ttl, minimum) };
 }
 
-// soa_verified reports whether an RRSIG over the SOA verifies. A check
-// that cannot be carried out (verify_rrset throws, e.g. for an
-// unsupported algorithm) counts as not verified, as in dnsdata-go.
+// soa_verified reports whether an RRSIG over the SOA, by the zone itself
+// (RFC 4035 §5.3.1), verifies. A check that cannot be carried out
+// (verify_rrset throws, e.g. for an unsupported algorithm) counts as not
+// verified, as in dnsdata-go.
 function soa_verified(z: DNSSecZone, zoneName: string): boolean {
     try {
-        return z.verify_rrset(zoneName, TYPE_SOA, KeyVerifyMode.None);
+        return verifies_in(z, zoneName, zoneName, TYPE_SOA);
     } catch {
         return false;
     }
