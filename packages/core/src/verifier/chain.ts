@@ -479,10 +479,11 @@ function through_dname(v: Verifier, zone: DNSSecZone, zoneName: string, qname: s
 }
 
 // holds_parent_nsec reports whether z holds, at name, the NSEC of the
-// parent side of a zone cut: NS without SOA. A server of both zones may
-// answer a query for the NSEC with it, alone or next to the child's
-// (RFC 4035 §3), but it does not list the types at name, so it is neither
-// the Secure answer nor, not being signed by the child, a Bogus one.
+// parent side of a zone cut: NS without SOA (RFC 4035 §5.2). A server of
+// both zones may answer a query for the NSEC with it, alone or next to the
+// child's (RFC 4035 §3), but it does not list the types at name, so such an
+// answer is neither Secure nor Bogus. Its signature is not looked at: the
+// verdict, Indeterminate, is that of an answer without the record.
 function holds_parent_nsec(z: DNSSecZone, name: string): boolean {
     return z.find_rrset(name, TYPE_NSEC).some((rr) => {
         const n = z.handler(rr);

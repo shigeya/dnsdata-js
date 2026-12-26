@@ -38,9 +38,10 @@ a minor release.
   records of a delegation or a DNAME do not deny the names below it, nor
   those of an apex its DS; an Opt-Out span needs the closest encloser proof;
   a type bitmap says nothing about a query for `*` and the other types 128 to
-  255; and a query of type CNAME, NSEC or RRSIG, which was decided at the
-  target of a CNAME when the answer lacked the record, is decided at the name
-  itself. Affects v0.4.0 through v0.20.0.
+  255; a query of type CNAME, NSEC, RRSIG or `*` is not decided by what is at
+  the target of a CNAME, nor one of type CNAME by what is at that of a DNAME;
+  and the NSEC of the parent zone is not the Secure answer to a query for the
+  NSEC at a delegation. Affects v0.4.0 through v0.20.0.
 - **Records given to the verifier as text could say more than was signed**
   (dnsdata-go UF-023). A number too large for its field was cut to the low
   bits of the field when the signature was checked, and used as it was
@@ -75,12 +76,24 @@ a minor release.
   SecureNoData (RFC 5155 §9.2).
 - A query for a type from 128 to 255, such as `*`, is Indeterminate at a name
   that has records; it was SecureNoData, also for a complete answer (RFC 6840
-  §4.2).
-- A query of type CNAME, NSEC or RRSIG does not follow a CNAME (RFC 1034
-  §3.6.2, RFC 4035 §2.5): the verdict is that of the name itself, and
-  Indeterminate when the answer holds neither the record nor a proof that it
-  does not exist. The verifier followed a CNAME there, but only when the
-  answer lacked the record.
+  §4.2), or, at the owner of a CNAME, the outcome at its target (RFC 1034
+  §3.6.2).
+- A query of type CNAME, NSEC or RRSIG does not follow a CNAME at the name
+  asked for (RFC 1034 §3.6.2, RFC 4035 §2.5); the verifier did when the answer
+  lacked the record. Without the record or a proof that it does not exist, the
+  verdict is Indeterminate.
+- A query of type CNAME below a DNAME is Indeterminate, also when the answer
+  has the CNAME synthesised from the DNAME, which has no signature. It was
+  Bogus, or the outcome at the DNAME's target when the answer lacked the
+  CNAME (RFC 6672 §3.1).
+- In a zone with NSEC3, a query of type NSEC at the owner of a CNAME is
+  SecureNoData when its NSEC3 is in the answer; the CNAME kept that from being
+  a proof (RFC 4035 §2.5). The `memory` resolver sends the NSEC3; it sent the
+  CNAME.
+- A query of type NSEC at a delegation that is answered with the NSEC of the
+  parent zone is Indeterminate. It was Bogus, or Secure with
+  `cutDiscovery: 'signer'`. A server of both zones may answer so (RFC 4035
+  §3), but that record does not list the types at the name.
 - In a zone with NSEC, a name whose wildcard is an empty non-terminal is
   SecureNoData; it was SecureNXDomain (RFC 4592 §2.2.2). The `memory`
   resolver answers such a name with NODATA; it answered NXDOMAIN.
@@ -136,6 +149,15 @@ a minor release.
   is `*.` for it.
 - `DNSSecZone.find_rrsigs` compares its signer filter as a DNS name, not as a
   string.
+- `validate()` no longer throws a `TypeError` for an answer with a record,
+  given as text, whose owner is the name of a member of every object, such as
+  `constructor`. `result.evidence` lists it like any other.
+- Documentation: the entry of 0.19.0 below says that `cutDiscovery: 'signer'`
+  gives the same verdict as the default. Two kinds of query differ. One of
+  type DS at a signed delegation is Secure with `'signer'` and Bogus with
+  `'label'`; one of type RRSIG or `*` that a wildcard CNAME in an Opt-Out span
+  answers is Insecure with `'label'`, and Bogus or Indeterminate with
+  `'signer'`.
 
 ## [0.20.0] — 2026-12-08
 
