@@ -2,6 +2,7 @@
 // `dnssec/signer/nsec.go`.
 
 import { StringToRRType, RRTypeName } from '../../types/dns_type_table';
+import { canonical_name } from '../../wire/canonical_name';
 import { ResourceRecord, Zone } from '../../zone/dns_zone';
 import { register_legacy_handlers } from '../../zone/handlers';
 import { register_dnssec_handlers } from '../handlers';
@@ -61,7 +62,7 @@ export class ZoneView {
             if (!is_at_or_below(rr.label, apex)) {
                 throw new SignerError(`${rr.label} is outside the zone ${apex}`);
             }
-            const key = rr.label.toLowerCase();
+            const key = canonical_name(rr.label);
             const at = types.get(key);
             if (at === undefined) {
                 owners.push(rr.label);
@@ -78,7 +79,7 @@ export class ZoneView {
 
     // types_at returns the types present at owner.
     types_at(owner: string): readonly number[] {
-        return this.types.get(owner.toLowerCase()) ?? [];
+        return this.types.get(canonical_name(owner)) ?? [];
     }
 
     // is_cut reports whether name is a delegation point.

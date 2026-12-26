@@ -1,6 +1,7 @@
 // Whole-zone signing. Ports dnsdata-go `dnssec/signer/sign.go`.
 
 import { RRTypeName } from '../../types/dns_type_table';
+import { canonical_name } from '../../wire/canonical_name';
 import { ResourceRecord, Zone } from '../../zone/dns_zone';
 import { DNSSecZone } from '../dnssec_zone';
 import { SignerError, error_message } from './errors';
@@ -150,26 +151,26 @@ function sign_rrsets(out: DNSSecZone, apex: string, keys: readonly Key[], window
     for (const owner of view.owners) {
         if (view.is_occluded(owner)) continue;
         const cut = view.is_cut(owner);
-        for (const t of [...view.types_at(owner), ...(chain.get(owner.toLowerCase()) ?? [])]) {
+        for (const t of [...view.types_at(owner), ...(chain.get(canonical_name(owner)) ?? [])]) {
             if (cut && t !== TYPE_DS && t !== TYPE_NSEC) continue;
             sign(owner, t);
         }
     }
     for (const owner of chain_owners) {
-        for (const t of chain.get(owner.toLowerCase()) ?? []) sign(owner, t);
+        for (const t of chain.get(canonical_name(owner)) ?? []) sign(owner, t);
     }
     return sigs;
 }
 
 // chain_types_of returns the NSEC / NSEC3 / NSEC3PARAM types in z by
-// lower-cased owner, and in record order the owners that hold nothing
+// owner in canonical spelling, and in record order the owners that hold nothing
 // else (the hashed NSEC3 owners).
 function chain_types_of(z: Zone, view: ZoneView): { chain: Map<string, number[]>; chain_owners: string[] } {
     const chain = new Map<string, number[]>();
     const chain_owners: string[] = [];
     for (const rr of z.all_records()) {
         if (rr.type !== TYPE_NSEC && rr.type !== TYPE_NSEC3 && rr.type !== TYPE_NSEC3PARAM) continue;
-        const key = rr.label.toLowerCase();
+        const key = canonical_name(rr.label);
         const at = chain.get(key);
         if (at === undefined) {
             chain.set(key, [rr.type]);
@@ -204,7 +205,7 @@ function sign_rrset(out: DNSSecZone, owner: string, rrtype: number, apex: string
         throw new SignerError(`sign ${owner}/${RRTypeName(rrtype)}: ${error_message(e)}`);
     }
     if (sig === null) {
-        throw new SignerError(`no ${RRTypeName(rrtype)} RRset at ${owner}`);
+        throw new SignerError(`no ${RRTypeName(rrtype)} RRset of one class at ${owner}`);
     }
     return sig;
 }

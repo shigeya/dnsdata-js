@@ -2,12 +2,13 @@
 // `dnssec/signer/nsec.go` labelsOf / isAtOrBelow / sameName and
 // `sign.go` rrsigLabels).
 
-import { is_fully_qualified, split_labels } from '../../wire/escape';
+import { canonical_labels } from '../../wire/canonical_name';
+import { is_fully_qualified } from '../../wire/escape';
 
-// labels_of returns name's labels, lower-cased, right-most last; the
-// root has none. An escaped dot stays in its label (UF-014).
+// labels_of returns the labels of name's canonical spelling, right-most
+// last; the root has none. An escaped dot stays in its label (UF-014).
 export function labels_of(name: string): string[] {
-    return split_labels(name.toLowerCase());
+    return canonical_labels(name);
 }
 
 // is_at_or_below reports whether name equals ancestor or is a

@@ -3,12 +3,13 @@
 // wildcardOf / nextCloser). Every name here is normalized: lower-cased
 // and fully qualified.
 
-import { is_fully_qualified, split_labels } from '../../wire/escape';
+import { canonical_name } from '../../wire/canonical_name';
+import { split_labels } from '../../wire/escape';
 
-// normalize lower-cases name and makes it fully qualified.
+// normalize returns the canonical spelling of name, without the white
+// space around it.
 export function normalize(name: string): string {
-    const trimmed = name.trim().toLowerCase();
-    return is_fully_qualified(trimmed) ? trimmed : trimmed + '.';
+    return canonical_name(name.trim());
 }
 
 // labels returns name's labels, left-most first; the root has none. An

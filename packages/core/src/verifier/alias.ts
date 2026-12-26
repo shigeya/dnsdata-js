@@ -4,6 +4,9 @@
 import { DNSSecZone, KeyVerifyMode } from '../dnssec/dnssec_zone';
 import { StringToRRType } from '../types/dns_type_table';
 import { equal_canonical_names } from '../dnssec/dnssec_util';
+import { wire2domain_name } from '../wire/dns_wire';
+import { WireBuilder } from '../wire/dns_wire_util';
+import { ResourceRecord } from '../zone/dns_zone';
 import { Verdict } from './verdict';
 import { AliasStep, HopOutcome, Result, WildcardInfo } from './result';
 import { ReasonCode, bogus_outcome, check_rrset } from './reason';
@@ -15,6 +18,24 @@ import { min_ttl } from './negative_soa';
 
 const TYPE_CNAME = StringToRRType('CNAME');
 const TYPE_DNAME = StringToRRType('DNAME');
+
+// Octets of RDLENGTH in front of the RDATA written by get_wire_body.
+const RDLENGTH_OCTETS = 2;
+
+// alias_target returns the normalised target of rr, a CNAME or DNAME of
+// z: the name in the RDATA octets that its RRSIG is checked over, so that
+// no other text in the value can lead elsewhere. A value that does not
+// encode is returned as it is; its rrset does not verify.
+function alias_target(z: DNSSecZone, rr: ResourceRecord): string {
+    const builder = new WireBuilder();
+    try {
+        rr.get_wire_body(builder, z.get_registry());
+        const rdata = builder.build().subarray(RDLENGTH_OCTETS);
+        return normalize_qname(rdata.length === 0 ? rr.value : wire2domain_name(rdata));
+    } catch {
+        return normalize_qname(rr.value);
+    }
+}
 
 // try_cname looks for a CNAME rrset at qname inside currentZone,
 // verifies its signature against currentZone's keys, and packages
@@ -28,7 +49,7 @@ export function try_cname(v: Verifier, currentZone: DNSSecZone, currentName: str
     const rrset = currentZone.find_rrset(qname, TYPE_CNAME);
     if (rrset.length === 0) return null;
 
-    const target = normalize_qname(rrset[0].value);
+    const target = alias_target(currentZone, rrset[0]);
     if (target === '' || target === '.') {
         return bogus_outcome(qname, 'CNAME target is empty', ReasonCode.AliasTargetInvalid);
     }
@@ -67,7 +88,7 @@ export function try_dname(v: Verifier, currentZone: DNSSecZone, currentName: str
         const rrset = currentZone.find_rrset(anc, TYPE_DNAME);
         if (rrset.length === 0) continue;
 
-        const target = normalize_qname(rrset[0].value);
+        const target = alias_target(currentZone, rrset[0]);
         if (target === '' || target === '.') {
             return bogus_outcome(anc, 'DNAME target is empty', ReasonCode.AliasTargetInvalid);
         }
@@ -111,7 +132,7 @@ export function synthesise_dname_target(qname: string, owner: string, target: st
     for (let i = 0; i < oLabels.length; i++) {
         const ql = qLabels[qLabels.length - oLabels.length + i];
         const ol = oLabels[i];
-        if (ql.toLowerCase() !== ol.toLowerCase()) return '';
+        if (ql !== ol) return '';
     }
     const prefix = qLabels.slice(0, qLabels.length - oLabels.length);
     return prefix.concat(tLabels).join('.') + '.';

@@ -2,6 +2,7 @@
 // `dnssec/signer/nsec3.go`.
 
 import { DNSRR_NSEC3 } from '../nsec3';
+import { canonical_name } from '../../wire/canonical_name';
 import { base32hex_encode } from '../../wire/rdata_decoder';
 import { ResourceRecord, Zone } from '../../zone/dns_zone';
 import { SignerError, error_message } from './errors';
@@ -111,7 +112,7 @@ function nsec3_names(view: ZoneView, apex: string, opt_out: boolean): Map<string
     const names = new Map<string, string>();
     for (const owner of view.owners) {
         if (view.is_occluded(owner) || (opt_out && !view.is_signed(owner))) continue;
-        names.set(owner.toLowerCase(), nsec3_bitmap_text(view, owner, apex));
+        names.set(canonical_name(owner),nsec3_bitmap_text(view, owner, apex));
         for (let n = parent_name(owner); !same_name(n, apex) && is_at_or_below(n, apex); n = parent_name(n)) {
             if (view.types_at(n).length === 0) names.set(n, '');
         }

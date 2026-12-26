@@ -11,6 +11,7 @@ import { escape_label, is_fully_qualified, unescape_at } from './escape';
 // RFC 1035 §2.3.4 size limits.
 const MAX_LABEL_LENGTH = 63;
 const MAX_NAME_LENGTH = 255;
+const MAX_OCTET = 0xff;
 
 // RFC 4034 §6.2 canonical-form: lowercase A-Z only, leave everything else
 // (including '_' 0x5F) untouched. The naive `b | 0x20` shortcut also flips
@@ -52,7 +53,13 @@ function encode_domain_name(domain_name: string, fold: (c: number) => number): U
                 label.push(fold(octet));
                 i = next;
             } else {
-                label.push(fold(d.charCodeAt(i)));
+                const octet = d.charCodeAt(i);
+                // A code unit above 0xff is no octet; its low 8 bits would
+                // be written as another character.
+                if (octet > MAX_OCTET) {
+                    throw new DNSWireError(`"${d[i]}" is not an octet in "${domain_name}"`);
+                }
+                label.push(fold(octet));
                 i++;
             }
         }

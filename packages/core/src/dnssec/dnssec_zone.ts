@@ -3,6 +3,7 @@
 // Ported from wide-cpp-lib/wide/dns/dnssec_zone.hpp / dnssec_zone.cpp
 
 import { WireBuilder, compare_uint8arrays } from '../wire/dns_wire_util';
+import { canonical_name } from '../wire/canonical_name';
 import { domain_name2wire } from '../wire/dns_wire';
 import { StringToRRType, RRTypeName } from '../types/dns_type_table';
 import { Zone, ResourceRecord, ResourceRecordHandler } from '../zone/dns_zone';
@@ -49,7 +50,7 @@ function registration_for(type: number, own_registry: boolean): string {
 // that share a key tag but differ in any RDATA octet differ here.
 function key_identity(key: DNSKey): string {
     return [
-        key.label.toLowerCase(),
+        canonical_name(key.label),
         key.flags,
         key.protocol,
         key.algorithm,
@@ -180,10 +181,13 @@ export class DNSSecZone extends Zone {
         return this.find_dnskeys(signer_name, keytag)[0] ?? null;
     }
 
-    // Build the data-to-sign per RFC4034 Section 6.2
+    // Build the data-to-sign per RFC4034 Section 6.2. Returns null when no
+    // rrset is there, or when its records are of more than one class: an
+    // RRset has one (RFC 2181 §5), which the signature covers.
     create_digest_target(rrsig: RRSig, name: string, type: number): Uint8Array | null {
         const rrset = this.find_rrset(name, type);
         if (rrset.length === 0) return null;
+        if (rrset.some((rr) => rr.rrclass !== rrset[0].rrclass)) return null;
 
         // RFC 4035 §5.3.2: when the covering RRSIG's Labels count is
         // fewer than the rrset's owner-name label count, the answer was

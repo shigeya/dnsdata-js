@@ -5,7 +5,7 @@ import { DNSSecZone } from '../dnssec/dnssec_zone';
 import { DNSRR_NSEC3 } from '../dnssec/dnssec_rr';
 import { StringToRRType } from '../types/dns_type_table';
 import { equal_canonical_names, label_count, wildcard_at } from '../dnssec/dnssec_util';
-import { split_labels } from '../wire/escape';
+import { canonical_labels } from '../wire/canonical_name';
 import {
     Denial,
     NsecCandidate,
@@ -21,7 +21,7 @@ import {
     opt_out_span,
     verifies_in,
 } from './negative';
-import { qtype_mnemonic, normalize_qname } from './verifier';
+import { qtype_mnemonic } from './verifier';
 
 const TYPE_NSEC  = StringToRRType('NSEC');
 const TYPE_NSEC3 = StringToRRType('NSEC3');
@@ -217,9 +217,7 @@ export function closest_encloser_nsec(qname: string, owner: string, next: string
 // longest (qname itself) first, root last. Each entry carries the
 // trailing dot.
 export function ancestors_of(qname: string): string[] {
-    const normalized = normalize_qname(qname);
-    if (normalized === '.') return ['.'];
-    const labels = split_labels(normalized); // escaped dots stay in their label (UF-014)
+    const labels = canon_labels_trim(qname);
     const out: string[] = [];
     for (let i = 0; i < labels.length; i++) {
         out.push(labels.slice(i).join('.') + '.');
@@ -260,7 +258,7 @@ export function longest_common_ancestor(a: string, b: string): string {
 }
 
 export function canon_labels_trim(name: string): string[] {
-    return split_labels(name.toLowerCase()); // UF-014
+    return canonical_labels(name);
 }
 
 // prove_no_data attempts to prove from z that no rrset of qtype is

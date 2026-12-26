@@ -278,7 +278,7 @@ async function validate_root(v: Verifier, result: Result, signal?: AbortSignal):
         return bogus_outcome('.', 'root DNSKEY rrset signature did not verify', check.code);
     }
     add_step(v, result, summarize_zone('.', rootZone, null, signing_ksk(rootKSKs, check.sigs), check.sigs));
-    return rootZone;
+    return with_verified_keys(v, rootZone, '.');
 }
 
 // signing_ksk returns the authenticated KSK that signed a zone's DNSKEY
@@ -332,10 +332,10 @@ async function descend_into(v: Verifier, parentZone: DNSSecZone, parentName: str
         };
     }
 
-    // The child zone is parented at parentZone so that
-    // verify_delegation_signer finds the DS records there.
+    // The child zone gets no parent: the keys that may sign its DNSKEY
+    // rrset are exactly those matched below, against the DS rrset that
+    // has just verified, and no other DS in parentZone counts.
     const zone = new_zone(v);
-    zone.parent = parentZone;
     await load_records(v, zone, childName, TYPE_DNSKEY, result, signal);
 
     // Only the keys matching the validated DS rrset are trusted.
@@ -351,7 +351,21 @@ async function descend_into(v: Verifier, parentZone: DNSSecZone, parentName: str
             code: dnskeyCheck.code, zone, sigs,
         };
     }
-    return { status: 'descended', zone, ksk: signing_ksk(match, dnskeyCheck.sigs), sigs };
+    const verified = with_verified_keys(v, zone, childName);
+    return { status: 'descended', zone: verified, ksk: signing_ksk(match, dnskeyCheck.sigs), sigs };
+}
+
+// with_verified_keys returns a zone holding the records of z, the zone
+// named name, but of the DNSKEYs only those of the rrset at name, which
+// has just verified. Signatures over the zone's data are checked with the
+// keys in the returned zone, and apply_records adds none to it.
+function with_verified_keys(v: Verifier, z: DNSSecZone, name: string): DNSSecZone {
+    const out = new_zone(v);
+    for (const rr of z.all_records()) {
+        if (rr.type !== TYPE_DNSKEY) out.add_rr(rr);
+    }
+    for (const rr of z.find_rrset(name, TYPE_DNSKEY)) out.add_rr(rr);
+    return out;
 }
 
 // no_ds_descent classifies a childName for which parentZone, the zone
@@ -533,11 +547,15 @@ async function fetch_records(
 // own owner name, the rrset the descent authenticates. One carried in
 // any other answer is dropped (from z and from result.evidence): once
 // in z it would sign data checked in KeyVerifyMode.None without having
-// been authenticated.
+// been authenticated. For the same reason a z that holds that rrset
+// already, because the walk verified it, keeps it as it is: a second
+// answer to the query, which may differ from the first, adds no DNSKEY,
+// and the records counted are the verified ones.
 function apply_records(records: ResourceRecord[], z: DNSSecZone, name: string, qtype: number, result: Result): number {
-    let matching = 0;
+    let matching = qtype === TYPE_DNSKEY ? z.find_rrset(name, TYPE_DNSKEY).length : 0;
+    const takesKeys = qtype === TYPE_DNSKEY && matching === 0;
     for (const rr of records) {
-        if (rr.type === TYPE_DNSKEY && (qtype !== TYPE_DNSKEY || !equal_canonical_names(rr.label, name))) {
+        if (rr.type === TYPE_DNSKEY && (!takesKeys || !equal_canonical_names(rr.label, name))) {
             continue;
         }
         z.add_rr(rr);

@@ -3,6 +3,7 @@
 
 import * as crypto from 'crypto';
 import { WireBuilder } from '../wire/dns_wire_util';
+import { canonical_name } from '../wire/canonical_name';
 import { domain_name2wire } from '../wire/dns_wire';
 import { StringToRRType } from '../types/dns_type_table';
 import { ResourceRecord, ResourceRecordHandler } from '../zone/dns_zone';
@@ -105,7 +106,7 @@ export class DNSRR_NSEC3 extends ResourceRecordHandler {
     // Compute NSEC3 hash per RFC 5155 §5.
     static compute_hash(name: string, algorithm: number, iterations: number, salt: Uint8Array): Uint8Array {
         if (algorithm !== 1) throw new Error(`Unsupported NSEC3 hash algorithm: ${algorithm}`);
-        const name_wire = domain_name2wire(name.toLowerCase());
+        const name_wire = domain_name2wire(canonical_name(name));
 
         let digest = crypto.createHash('sha1')
             .update(Buffer.from(name_wire))

@@ -25,7 +25,7 @@
 // across the per-hop files.
 
 import { RRTypeToString } from '../types/dns_type_table';
-import { is_fully_qualified } from '../wire/escape';
+import { canonical_name } from '../wire/canonical_name';
 import { BUILTIN_ROOT_ANCHORS, RootAnchors } from '../dnssec/root_anchors';
 import { register_dnssec_handlers_into } from '../dnssec/handlers';
 import { Registry } from '../zone/registry';
@@ -173,12 +173,10 @@ function own_registry(zone_handlers: boolean): Registry {
     return registry;
 }
 
-// Lower-cases qname and ensures it ends with a single trailing dot.
+// The canonical spelling of s, without the white space around it.
 // Exported for tests.
 export function normalize_qname(s: string): string {
-    const trimmed = s.trim().toLowerCase();
-    if (trimmed === '') return '.';
-    return is_fully_qualified(trimmed) ? trimmed : trimmed + '.'; // `a\.` is relative (UF-014)
+    return canonical_name(s.trim());
 }
 
 // Canonical RR-type mnemonic, falling back to "TYPE<n>" for unknown

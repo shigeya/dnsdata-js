@@ -4,6 +4,7 @@
 
 import { WireBuilder } from '../wire/dns_wire_util';
 import { domain_name2wire } from '../wire/dns_wire';
+import { canonical_name } from '../wire/canonical_name';
 import { is_fully_qualified } from '../wire/escape';
 import { rdata_to_string, format_generic_rdata } from '../wire/rdata_decoder';
 import { StringToRRType, StringToRRClass, RRTypeName, RRClassName } from '../types/dns_type_table';
@@ -523,12 +524,19 @@ function canonical_rdata(rr: ResourceRecord): Uint8Array {
     return builder.build().subarray(RDLENGTH_OCTETS);
 }
 
-// Zone: collection of resource records with zone file parsing
+// Zone: collection of resource records with zone file parsing.
+//
+// Records of the same (owner name, type) form an RRset. Owner names that
+// differ only in the case of ASCII letters (RFC 4343), in how an octet is
+// escaped or in the final dot are the same name; each record keeps the
+// label it was added with.
 export class Zone {
     protected records: Map<string, ResourceRecord[]> = new Map();
 
+    // The name is in canonical spelling, so that every record an RRSIG
+    // over the owner covers is in the one RRset, however each spells it.
     private _key(name: string, type: ns_type): string {
-        return `${name}\0${type}`;
+        return `${canonical_name(name)}\0${type}`;
     }
 
     add_rr_from_parts(label: string, ttl: number, rrclass: string, type: string, value: string): ResourceRecord {
