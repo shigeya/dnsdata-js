@@ -167,7 +167,7 @@ function wildcard_at(ce: string): string {
 
 // is_strict_subdomain reports whether name is below (not equal to)
 // parent.
-function is_strict_subdomain(name: string, parent: string): boolean {
+export function is_strict_subdomain(name: string, parent: string): boolean {
     if (canon_labels_trim(name).length <= canon_labels_trim(parent).length) return false;
     return equal_canonical_names(longest_common_ancestor(name, parent), parent);
 }
