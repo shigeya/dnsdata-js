@@ -62,7 +62,7 @@ test. 86400 DS ${tldKSK.ds(signer.DigestSHA256)}
     return { auth, tld, rootKSK };
 }
 
-// TAILS are texts to put behind a value.
+// TAILS are texts to put after a value.
 const TAILS = [
     ' 203.0.113.66', ' 10 evil.test.', '\tx', '\nx', ' ; x', '\u00a0x', ' "x"', ' evil=1', ' 00', '\\032x', '\x00x', 'x',
 ];
@@ -75,10 +75,10 @@ const LARGEST: ReadonlyArray<readonly [string, readonly string[]]> = [
     ['4294967295', ['99999999999', '18446744073709551616', '8589934591']],
 ];
 
-// rewordings are other texts for value: with more behind it, and with
-// numbers that a field cannot hold. A record sent with more behind its value
-// can still encode to the RDATA that was signed; one with such a number does
-// not encode.
+// rewordings are other texts for value: with extra text after it, and with
+// numbers that a field cannot hold. A record sent with extra text after its
+// value can still encode to the RDATA that was signed; one with such a number
+// does not encode.
 function rewordings(value: string): string[] {
     return [
         ...TAILS.map((tail) => value + tail),

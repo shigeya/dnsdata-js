@@ -48,10 +48,10 @@ a minor release.
   written otherwise. This held for every number of a record, the RRSIG dates
   included, so an expired signature could be made to look current, existing
   data could be denied, and (from v0.15.0) a signed zone could be Insecure.
-  The target of an alias and the value of an answer could include text behind
-  the signed data. The DoH, DoT and authoritative resolvers of this library
-  read records off the wire and are not affected. Affects v0.4.0 through
-  v0.20.0.
+  The target of an alias and the value of an answer could include extra text
+  after the signed data. The DoH, DoT and authoritative resolvers of this
+  library read records off the wire and are not affected. Affects v0.4.0
+  through v0.20.0.
 - The TTL reported with a Secure answer could be longer than the signed one,
   with every resolver (dnsdata-go UF-023, RFC 4035 §5.3.3). Affects v0.7.0,
   the first with `Result.answer`, through v0.20.0.

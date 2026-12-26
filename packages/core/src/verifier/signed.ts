@@ -31,7 +31,7 @@ export function signed_rdata(z: DNSSecZone, rr: ResourceRecord): Uint8Array {
 }
 
 // signed_value returns the presentation form of rdata, the signed_rdata of
-// rr. A value with other text behind the data can encode to the same
+// rr. A value with extra text after the data can encode to the same
 // octets. (One with a number its field cannot hold does not encode.)
 export function signed_value(rr: ResourceRecord, rdata: Uint8Array): string {
     const text = presentation(rr.type, rdata);
