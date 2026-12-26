@@ -103,6 +103,21 @@ describe("RRSig", () => {
         expect(RRSig.datetime_str_to_int("1354320000")).toBe(1354320000);
     });
 
+    // A date is read only when the field, seconds since 1970 in 32 bits,
+    // can hold it (RFC 4034 §3.1.5).
+    it.each([
+        ["19700101000000", 0], ["21060207062815", 4294967295], ["4294967295", 4294967295],
+    ])("reads the date %s", (date, want) => {
+        expect(new RRSig(rrsig_rr, rrsig_value.replace("20121201000000", date)).expire).toBe(want);
+    });
+
+    it.each([
+        "19691231235959", "21060207062816", "21490107062816", "4294967296", "20121301000000", "00700101000000",
+        "-1", "1354320000x", "soon",
+    ])("throws for the date %s", (date) => {
+        expect(() => new RRSig(rrsig_rr, rrsig_value.replace("20121201000000", date))).toThrow("RRSIG: date");
+    });
+
     it("builds RDATA digest target (without signature)", () => {
         const sig = new RRSig(rrsig_rr, rrsig_value);
         const dt = sig.get_rdata_digest_target();

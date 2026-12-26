@@ -10,9 +10,10 @@ import { ResolverResponse } from '../../../src/resolver/response';
 import { RRTypeName } from '../../../src/types/dns_type_table';
 import { Resolver } from '../../../src/verifier/resolver';
 import { Result } from '../../../src/verifier/result';
-import { ResourceRecord } from '../../../src/zone/dns_zone';
+import { Verifier } from '../../../src/verifier/verifier';
+import { ResourceRecord, new_resource_record_with_rdata } from '../../../src/zone/dns_zone';
 import { MODES, REJECTED, SignedTest, T, outcome, validate } from './denial_helpers';
-import { expiration, fixedKey, inception, readZone } from './helpers';
+import { expiration, fixedKey, inception, now, readZone } from './helpers';
 import { Edit, Edited, TTL, of_type, record, relabel } from './record_helpers';
 
 const ZONE_TEXT = `$ORIGIN test.
@@ -218,4 +219,66 @@ it('takes the original TTL from the octets signed', async () => {
         rr.type === T('RRSIG') ? rr.value.replace(` ${TTL} `, ` ${TTL + 2 ** 32} `) : rr.value));
     const res = await validate(w, new Edited(w.auth, [['a.test.', 'A', edit]]), 'label', 'a.test.', 'A');
     expect((res.answer?.records ?? []).filter((rr) => rr.ttl > TTL)).toEqual([]);
+});
+
+const CYCLE = 2 ** 32; // seconds after which the 32 bits of a date repeat
+const YEAR_MS = 365 * 24 * 3600 * 1000;
+const seconds = (at: Date): number => at.getTime() / 1000;
+const as_number = (at: number): string => String(at);
+const as_date = (at: number): string => new Date(at * 1000).toISOString().replace(/[-:T]/g, '').slice(0, 14);
+
+// WithWindow answers as the authority does, with window in place of the
+// expiration and inception fields of every RRSIG.
+class WithWindow implements Resolver {
+    constructor(private readonly window: string) {}
+
+    async query(name: string, qtype: number, signal?: AbortSignal): Promise<ResolverResponse> {
+        const resp = await w.auth.query(name, qtype, signal);
+        const signed = ` ${seconds(expiration)} ${seconds(inception)} `;
+        const records = resp.records.map((rr) => (rr.type === T('RRSIG')
+            ? record(rr.label, 'RRSIG', rr.value.replace(signed, ` ${this.window} `)) : rr));
+        return { ...resp, records };
+    }
+}
+
+// The validity window that is checked is the one that was signed. A date
+// 2^32 seconds away encodes to the same octets, but it is no value of the
+// field.
+describe.each(MODES)('a validity window 2^32 seconds away, cutDiscovery %s', (mode) => {
+    it.each([
+        ['expired, as a date', new Date(expiration.getTime() + YEAR_MS), 0, CYCLE, as_date],
+        ['expired, as a number', new Date(expiration.getTime() + YEAR_MS), 0, CYCLE, as_number],
+        ['not yet valid, as a date', new Date(inception.getTime() - YEAR_MS), -CYCLE, 0, as_date],
+    ])('%s', async (_what, clock, from_shift, until_shift, write) => {
+        const resolver = new WithWindow(
+            `${write(seconds(expiration) + until_shift)} ${write(seconds(inception) + from_shift)}`);
+        for (const [qname, qtype] of [['a.test.', 'A'], ['gone.test.', 'A'], ['a.test.', 'MX']]) {
+            let got: string;
+            try {
+                got = outcome(await validate(w, resolver, mode, qname, qtype, clock));
+            } catch {
+                continue; // no such date
+            }
+            expect([qname, qtype, got]).toEqual([qname, qtype, expect.stringMatching(REJECTED)]);
+        }
+    });
+
+    it('is not needed for the dates as they were signed', async () => {
+        const resolver = new WithWindow(`${as_date(seconds(expiration))} ${as_date(seconds(inception))}`);
+        expect(outcome(await validate(w, resolver, mode, 'a.test.', 'A'))).toBe('secure');
+    });
+});
+
+// Only the letter case of a name is kept as received. A record that carries
+// its RDATA and another text for it is answered as the RDATA.
+it('answers with the RDATA next to another text for it', async () => {
+    const rdata = Uint8Array.of(0, 1, 0, 0, 1, 0, 3, 2, 0x68, 0x32); // 1 . alpn=h2
+    const edit: Edit = (records) => [...of_type(records, 'RRSIG'),
+        new_resource_record_with_rdata('https.test.', TTL, 'IN', 'HTTPS', '1 . alpn=H2', rdata)];
+    const res = await new Verifier({
+        resolver: new Edited(w.auth, [['https.test.', 'HTTPS', edit]]),
+        trustAnchors: signer.root_anchors(w.rootKSK), now: () => now,
+    }).validate('https.test.', T('HTTPS'));
+    expect([outcome(res), res.answer?.records.map((rr) => rr.value)])
+        .toEqual(['secure', [expect.stringContaining('h2')]]);
 });

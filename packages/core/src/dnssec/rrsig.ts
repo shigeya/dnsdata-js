@@ -8,6 +8,21 @@ import { DNSZonePresentationFormatError } from '../dns_exception';
 import { DNSKey } from './dnskey';
 import { rrsig_labels } from './dnssec_util';
 
+const MAX_UINT32 = 0xffffffff;
+const DATE_LENGTH = 14; // YYYYMMDDhhmmss
+const MILLISECONDS_PER_SECOND = 1000;
+
+// date_to_seconds reads a YYYYMMDDhhmmss date (UTC) as Unix seconds, or
+// returns null when there is no such date.
+function date_to_seconds(ts: string): number | null {
+    const iso = ts.replace(/^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)$/, '$1-$2-$3T$4:$5:$6.000Z');
+    const at = new Date(iso);
+    // Date takes some dates that do not exist, such as February 30, for
+    // others.
+    if (Number.isNaN(at.getTime()) || at.toISOString() !== iso) return null;
+    return at.getTime() / MILLISECONDS_PER_SECOND;
+}
+
 export class RRSig extends ResourceRecordHandler {
     readonly type_covered: number;
     readonly algorithm: number;
@@ -64,17 +79,17 @@ export class RRSig extends ResourceRecordHandler {
         }
     }
 
+    // datetime_str_to_int accepts both the YYYYMMDDhhmmss (UTC) form of
+    // RFC 4034 §3.2 and a bare number of epoch seconds. Returns Unix
+    // seconds, always a value the 32-bit field holds: a date outside its
+    // range would be signed as one 2^32 seconds away. Throws
+    // DNSZonePresentationFormatError for any other text.
     static datetime_str_to_int(ts: string): number {
-        if (ts.length === 14) {
-            const year = parseInt(ts.slice(0, 4));
-            const mon = parseInt(ts.slice(4, 6)) - 1;
-            const day = parseInt(ts.slice(6, 8));
-            const hr = parseInt(ts.slice(8, 10));
-            const min = parseInt(ts.slice(10, 12));
-            const sec = parseInt(ts.slice(12, 14));
-            return Math.floor(Date.UTC(year, mon, day, hr, min, sec) / 1000);
+        const seconds = ts.length === DATE_LENGTH ? date_to_seconds(ts) : /^\d+$/.test(ts) ? Number(ts) : null;
+        if (seconds === null || seconds < 0 || seconds > MAX_UINT32) {
+            throw new DNSZonePresentationFormatError(`RRSIG: date "${ts}" is malformed or out of range`);
         }
-        return parseInt(ts);
+        return seconds;
     }
 
     // RRSIG RDATA wire format (without signature) — used as digest target.

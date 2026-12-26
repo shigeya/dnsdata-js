@@ -6,6 +6,7 @@
 import { DNSSecZone, KeyVerifyMode } from '../dnssec/dnssec_zone';
 import { RRSig } from '../dnssec/rrsig';
 import { SigStatus } from '../dnssec/sigcheck';
+import { StringToRRType } from '../types/dns_type_table';
 import { ascii_lower, canonical_name } from '../wire/canonical_name';
 import { WireBuilder } from '../wire/dns_wire_util';
 import { format_generic_rdata, rdata_to_string } from '../wire/rdata_decoder';
@@ -15,6 +16,11 @@ import type { Verifier } from './verifier';
 // Octets of RDLENGTH in front of the RDATA written by get_wire_body.
 const RDLENGTH_OCTETS = 2;
 const MILLISECONDS_PER_SECOND = 1000;
+
+// The types whose value keeps the letter case received: case has a meaning
+// in none of the fields next to their names.
+const NAME_TYPES: ReadonlySet<number> = new Set(
+    ['NS', 'CNAME', 'PTR', 'DNAME', 'MX', 'SOA', 'SRV', 'NSEC'].map((t) => StringToRRType(t)));
 
 // signed_rdata returns the RDATA octets of rr, a record of z, that an RRSIG
 // over it is checked against. Throws when the value does not encode.
@@ -28,7 +34,8 @@ export function signed_rdata(z: DNSSecZone, rr: ResourceRecord): Uint8Array {
 // rr. A value with other text in it, or with a number its field cannot
 // hold, can encode to the same octets.
 export function signed_value(rr: ResourceRecord, rdata: Uint8Array): string {
-    return spelled_as(presentation(rr.type, rdata), rr.value);
+    const text = presentation(rr.type, rdata);
+    return NAME_TYPES.has(rr.type) ? spelled_as(text, rr.value) : text;
 }
 
 function presentation(rrtype: number, rdata: Uint8Array): string {
@@ -61,10 +68,10 @@ export function verified_sigs(z: DNSSecZone, zone_name: string, owner: string, r
 
 // signed_ttl returns ttl, as received, or the longest time one of sigs, the
 // verified_sigs of the record, lets it be used if that is shorter: its
-// original TTL, and no longer than until it expires (RFC 4035 §5.3.3). Both
-// are the 32 bits of the octets signed, whatever number was received.
+// original TTL, and no longer than until it expires (RFC 4035 §5.3.3). The
+// original TTL is the 32 bits signed, whatever number was received.
 export function signed_ttl(v: Verifier, ttl: number, sigs: readonly RRSig[]): number {
     const now = Math.floor(v.now().getTime() / MILLISECONDS_PER_SECOND);
-    const usable = sigs.map((sig) => Math.min(sig.original_ttl >>> 0, (sig.expire >>> 0) - now));
+    const usable = sigs.map((sig) => Math.min(sig.original_ttl >>> 0, sig.expire - now));
     return Math.min(ttl, Math.max(0, ...usable));
 }

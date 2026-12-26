@@ -142,8 +142,8 @@ export interface Answer {
 // AnswerRecord is one record of a validated RRset. rdata is the base64 of
 // the RDATA octets the signature covered (Go's []byte in JSON; Result
 // stays plain JSON) and value their presentation form (RFC 3597 `\# …` for
-// types the library does not decode), with the letter case of names as
-// received; other text a value was received with is not part of it. ttl is
+// types the library does not decode), for a type of names and numbers with
+// the letter case of the names as received; other text a value was received with is not part of it. ttl is
 // the one received, but not above the signed original TTL nor the time
 // until the signature expires (RFC 4035 §5.3.3).
 export interface AnswerRecord {
