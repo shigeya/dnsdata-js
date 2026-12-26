@@ -6,23 +6,19 @@
 // Ports dnsdata-go `resolver/memory/key_identity_test.go`.
 
 import * as signer from '../../../src/dnssec/signer';
-import { DNSKey } from '../../../src/dnssec/dnssec_rr';
-import { DNSSecZone } from '../../../src/dnssec/dnssec_zone';
-import { rrsig_labels } from '../../../src/dnssec/dnssec_util';
-import { Authority, new_authority, with_zone } from '../../../src/resolver/memory';
-import { ResolverResponse } from '../../../src/resolver/response';
-import { RRClassName, RRTypeName } from '../../../src/types/dns_type_table';
+import { new_authority, with_zone } from '../../../src/resolver/memory';
+import { RRTypeName } from '../../../src/types/dns_type_table';
 import { CutDiscovery } from '../../../src/verifier/cut';
 import { Resolver } from '../../../src/verifier/resolver';
 import { Result } from '../../../src/verifier/result';
 import { ResourceRecord } from '../../../src/zone/dns_zone';
 import { DENIAL_KINDS, DenialKind, MODES, NSEC_KIND, REJECTED, SignedTest, T, outcome, validate } from './denial_helpers';
 import { expiration, fixedKey, inception, readZone } from './helpers';
+import { Edit, Edited, Edits, TTL, of_type, record, relabel, signed_by } from './record_helpers';
 
 const ZONE = 'ks.test.';
 const CHILD = 'a.ks.test.';
 const OUTSIDER_SEED = 'identity-outsider';
-const TTL = 3600;
 
 // build_identity_zones is the hierarchy . → test. → ks.test. →
 // a.ks.test., each zone signed by one key.
@@ -97,56 +93,14 @@ function can_sign_as(name: string): boolean {
     return [...name].every((c) => c > ' ' && c <= '\u00ff');
 }
 
-function record(owner: string, rrtype: string, value: string, rrclass = 'IN'): ResourceRecord {
-    return new ResourceRecord(owner, TTL, rrclass, rrtype, value);
-}
-
-function relabel(rr: ResourceRecord, owner: string): ResourceRecord {
-    return record(owner, RRTypeName(rr.type), rr.value, RRClassName(rr.rrclass));
-}
-
 // outsider is a key of no zone, and its DNSKEY record owned by owner.
 function outsider(owner: string): { rr: ResourceRecord; key: signer.Key } {
     const key = fixedKey(ZONE, OUTSIDER_SEED, signer.FlagsKSK);
     return { key, rr: relabel(key.dnskey_record(TTL), owner) };
 }
 
-// signed_by is an RRSIG over rrset by key, naming signer_name.
-function signed_by(key: signer.Key, signer_name: string, rrset: readonly ResourceRecord[]): ResourceRecord {
-    const { label, type } = rrset[0];
-    const zone = new DNSSecZone();
-    for (const rr of rrset) zone.add_rr(relabel(rr, label));
-    const signing: DNSKey = key.signing_key(signer_name);
-    const sig = zone.sign_rr(label, TTL, type, signing,
-        inception.getTime() / 1000, expiration.getTime() / 1000, rrsig_labels(label));
-    if (sig === null) throw new Error(`nothing to sign at ${label}`);
-    return sig;
-}
-
-type Edit = (records: ResourceRecord[], asked: number) => ResourceRecord[];
-// [name, type, edit] rewrites the authority's answer to one question; edit
-// also gets how many times the question was asked before.
-type Edits = ReadonlyArray<readonly [string, string, Edit]>;
-
-class Edited implements Resolver {
-    private readonly asked = new Map<string, number>();
-
-    constructor(private readonly auth: Authority, private readonly edits: Edits) {}
-
-    async query(name: string, qtype: number, signal?: AbortSignal): Promise<ResolverResponse> {
-        const resp = await this.auth.query(name, qtype, signal);
-        const question = `${name}/${qtype}`;
-        const asked = this.asked.get(question) ?? 0;
-        this.asked.set(question, asked + 1);
-        const found = this.edits.find(([n, t]) => n === name && T(t) === qtype);
-        return found ? { ...resp, rcode: 0, records: found[2]([...resp.records], asked) } : resp;
-    }
-}
-
 const adding = (...extra: ResourceRecord[]): Edit => (records) => [...records, ...extra];
 const replacing = (...records: ResourceRecord[]): Edit => () => records;
-const of_type = (records: readonly ResourceRecord[], rrtype: string): ResourceRecord[] =>
-    records.filter((rr) => rr.type === T(rrtype));
 
 function with_values(res: Result): string {
     return [outcome(res), ...(res.answer?.records ?? []).map((rr) => rr.value)].join(' ');

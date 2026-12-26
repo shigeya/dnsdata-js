@@ -21,6 +21,20 @@ it.each([[0, 1], [1, 1], [2, 0], [3, 0]])('an NSEC3 with Flags %i gives %i candi
     expect(nsec3_candidates(zone)).toHaveLength(want);
 });
 
+// A zone changing its NSEC3 parameters has two chains, and only one may
+// have the Opt-Out flag. The other proves that a name does not exist,
+// whichever record comes first.
+it.each(MODES)('uses an NSEC3 without Opt-Out before one with it, cutDiscovery %s', async (mode) => {
+    const plain = build_denial_zones({ name: 'salted', nsec3: { salt: new Uint8Array([0xab]) }, optOut: false });
+    const opt_out = build_denial_zones(OPT_OUT_KIND);
+    for (const zones of [[opt_out, plain], [plain, opt_out]]) {
+        // Without DS answers, which put the NSEC3 of plain first.
+        const res = await run_script(plain, mode,
+            { qname: 'nope.test.', qtype: 'A', records: zones.flatMap(denials), dsRecords: [] });
+        expect(outcome(res)).toBe('secure-nxdomain');
+    }
+});
+
 describe.each(MODES)('Opt-Out spans, cutDiscovery %s', (mode) => {
     const w = build_denial_zones(OPT_OUT_KIND);
     const all = denials(w);

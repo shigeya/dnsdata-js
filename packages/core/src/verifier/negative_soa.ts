@@ -3,17 +3,16 @@
 
 import { DNSSecZone } from '../dnssec/dnssec_zone';
 import { StringToRRType } from '../types/dns_type_table';
+import { ResourceRecord } from '../zone/dns_zone';
 import { verifies_in } from './negative';
 import type { NegativeSOA } from './result';
+import { signed_rdata, signed_ttl, verified_sigs } from './signed';
+import type { Verifier } from './verifier';
 
 const TYPE_SOA = StringToRRType('SOA');
 
-// Index of MINIMUM among the seven SOA RDATA fields in presentation
-// form (MNAME RNAME SERIAL REFRESH RETRY EXPIRE MINIMUM; RFC 1035
-// §3.3.13), and the number of fields.
-const SOA_MINIMUM_FIELD = 6;
-const SOA_FIELD_COUNT = 7;
-const UINT32_MAX = 0xffffffff;
+// The size of MINIMUM, the last field of SOA RDATA (RFC 1035 §3.3.13).
+const SOA_MINIMUM_OCTETS = 4;
 
 // negative_soa returns the SOA at the apex of zoneName in z, as the
 // authority section of a negative answer carries it (RFC 4035 §3.1.3),
@@ -22,25 +21,28 @@ const UINT32_MAX = 0xffffffff;
 // over it verifies (including when the check cannot be carried out):
 // the SOA is not part of the denial proof (RFC 4035 §5.4), so its
 // absence leaves the verdict as it is.
-export function negative_soa(z: DNSSecZone, zoneName: string): NegativeSOA | undefined {
+export function negative_soa(v: Verifier, z: DNSSecZone, zoneName: string): NegativeSOA | undefined {
     const rrset = z.find_rrset(zoneName, TYPE_SOA);
     if (rrset.length === 0) return undefined;
-    const minimum = soa_minimum(rrset[0].value);
+    const minimum = soa_minimum(z, rrset[0]);
     if (minimum === undefined) return undefined;
     if (!verifies_in(z, zoneName, zoneName, TYPE_SOA)) return undefined;
-    const ttl = min_ttl(rrset);
+    const ttl = signed_ttl(v, min_ttl(rrset), verified_sigs(z, zoneName, zoneName, TYPE_SOA));
     return { zone: zoneName, ttl, minimum, negativeTtl: Math.min(ttl, minimum) };
 }
 
-// soa_minimum parses the MINIMUM field out of SOA RDATA in presentation
-// form.
-function soa_minimum(value: string): number | undefined {
-    const fields = value.trim().split(/\s+/);
-    if (fields.length < SOA_FIELD_COUNT) return undefined;
-    const field = fields[SOA_MINIMUM_FIELD];
-    if (!/^\d+$/.test(field)) return undefined;
-    const n = Number(field);
-    return n <= UINT32_MAX ? n : undefined;
+// soa_minimum reads the MINIMUM field out of the RDATA of soa, a record of
+// z.
+function soa_minimum(z: DNSSecZone, soa: ResourceRecord): number | undefined {
+    let rdata: Uint8Array;
+    try {
+        rdata = signed_rdata(z, soa);
+    } catch {
+        return undefined;
+    }
+    if (rdata.length < SOA_MINIMUM_OCTETS) return undefined;
+    const field = rdata.subarray(rdata.length - SOA_MINIMUM_OCTETS);
+    return new DataView(field.buffer, field.byteOffset, field.byteLength).getUint32(0);
 }
 
 // min_ttl is the smallest TTL in rrset, which must not be empty. The

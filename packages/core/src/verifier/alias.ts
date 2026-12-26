@@ -5,7 +5,6 @@ import { DNSSecZone, KeyVerifyMode } from '../dnssec/dnssec_zone';
 import { StringToRRType } from '../types/dns_type_table';
 import { equal_canonical_names } from '../dnssec/dnssec_util';
 import { wire2domain_name } from '../wire/dns_wire';
-import { WireBuilder } from '../wire/dns_wire_util';
 import { ResourceRecord } from '../zone/dns_zone';
 import { Verdict } from './verdict';
 import { AliasStep, HopOutcome, Result, WildcardInfo } from './result';
@@ -15,22 +14,18 @@ import { type Verifier, normalize_qname } from './verifier';
 import { ancestors_of, canon_labels_trim } from './leaf_negative';
 import { proven_wildcard } from './wildcard';
 import { min_ttl } from './negative_soa';
+import { signed_rdata, signed_ttl, verified_sigs } from './signed';
 
 const TYPE_CNAME = StringToRRType('CNAME');
 const TYPE_DNAME = StringToRRType('DNAME');
-
-// Octets of RDLENGTH in front of the RDATA written by get_wire_body.
-const RDLENGTH_OCTETS = 2;
 
 // alias_target returns the normalised target of rr, a CNAME or DNAME of
 // z: the name in the RDATA octets that its RRSIG is checked over, so that
 // no other text in the value can lead elsewhere. A value that does not
 // encode is returned as it is; its rrset does not verify.
 function alias_target(z: DNSSecZone, rr: ResourceRecord): string {
-    const builder = new WireBuilder();
     try {
-        rr.get_wire_body(builder, z.get_registry());
-        const rdata = builder.build().subarray(RDLENGTH_OCTETS);
+        const rdata = signed_rdata(z, rr);
         return normalize_qname(rdata.length === 0 ? rr.value : wire2domain_name(rdata));
     } catch {
         return normalize_qname(rr.value);
@@ -60,7 +55,8 @@ export function try_cname(v: Verifier, currentZone: DNSSecZone, currentName: str
     }
     const wc = proven_wildcard(v, currentZone, currentName, qname, TYPE_CNAME, check.sigs, result);
     if (wc.failed) return wc.failed;
-    return alias_hop('cname', qname, target, currentName, min_ttl(rrset), wc.wildcard);
+    const ttl = signed_ttl(v, min_ttl(rrset), verified_sigs(currentZone, currentName, qname, TYPE_CNAME));
+    return alias_hop('cname', qname, target, currentName, ttl, wc.wildcard);
 }
 
 // alias_hop is a Secure hop from `from` to `target`, carrying the TTL
@@ -104,7 +100,8 @@ export function try_dname(v: Verifier, currentZone: DNSSecZone, currentName: str
             return bogus_outcome(anc, `DNAME at ${anc} could not synthesise target for ${qname}`,
                 ReasonCode.AliasTargetInvalid);
         }
-        return alias_hop('dname', anc, synth, currentName, min_ttl(rrset), wc.wildcard);
+        const ttl = signed_ttl(v, min_ttl(rrset), verified_sigs(currentZone, currentName, anc, TYPE_DNAME));
+        return alias_hop('dname', anc, synth, currentName, ttl, wc.wildcard);
     }
     return null;
 }

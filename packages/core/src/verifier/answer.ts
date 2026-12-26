@@ -5,46 +5,48 @@
 // the validity window as RFC 3339 UTC strings — the same text Go's
 // encoding/json produces for []byte and time.Time.
 
-import { DNSSecZone, KeyVerifyMode } from '../dnssec/dnssec_zone';
-import { SigStatus } from '../dnssec/sigcheck';
-import { WireBuilder } from '../wire/dns_wire_util';
-import { Answer, AnswerRecord, AnswerSignature } from './result';
+import { DNSSecZone } from '../dnssec/dnssec_zone';
+import { RRSig } from '../dnssec/rrsig';
+import { ResourceRecord } from '../zone/dns_zone';
+import { Answer, AnswerRecord } from './result';
 import { VerifierError } from './errors';
-import { error_message } from './verifier';
+import { type Verifier, error_message } from './verifier';
 import { rfc3339 } from './sigcheck';
-
-// Octets of RDLENGTH in front of the RDATA written by get_wire_body.
-const RDLENGTH_OCTETS = 2;
+import { signed_name, signed_rdata, signed_ttl, signed_value, verified_sigs } from './signed';
 
 // build_answer describes the (qname, qtype) RRset of z, the zone named
 // zone_name, which has just verified, with every RRSIG over it by
-// zone_name that verifies on its own.
-export function build_answer(z: DNSSecZone, zone_name: string, qname: string, qtype: number): Answer {
-    const records: AnswerRecord[] = z.find_rrset(qname, qtype).map((rr) => {
-        const b = new WireBuilder();
-        try {
-            rr.get_wire_body(b, z.get_registry());
-        } catch (err: unknown) {
-            throw new VerifierError(`verifier: answer ${rr.label}: ${error_message(err)}`);
-        }
-        return {
-            name: rr.label,
-            ttl: rr.ttl,
-            class: rr.rrclass,
-            type: rr.type,
-            value: rr.value,
-            rdata: Buffer.from(b.build().subarray(RDLENGTH_OCTETS)).toString('base64'),
-        };
-    });
-    const signatures: AnswerSignature[] = z.find_rrsigs(qname, qtype, zone_name)
-        .filter((sig) => z.check_rrsig(qname, qtype, sig, KeyVerifyMode.None).status === SigStatus.Verified)
-        .map((sig) => ({
-            keyTag: sig.key_tag,
-            algorithm: sig.algorithm,
-            signer: sig.signer,
-            labels: sig.labels,
-            inception: rfc3339(sig.inception),
-            expiration: rfc3339(sig.expire),
-        }));
+// zone_name that verifies on its own. It holds what those cover: a record
+// received twice, in whatever words, is in it once (RFC 4034 §6.3).
+export function build_answer(v: Verifier, z: DNSSecZone, zone_name: string, qname: string, qtype: number): Answer {
+    const sigs = verified_sigs(z, zone_name, qname, qtype);
+    const all = z.find_rrset(qname, qtype).map((rr) => answer_record(v, z, rr, sigs));
+    const records = all.filter((r, i) => all.findIndex((first) => first.rdata === r.rdata) === i);
+    const signatures = sigs.map((sig) => ({
+        keyTag: sig.key_tag,
+        algorithm: sig.algorithm,
+        signer: signed_name(sig.signer),
+        labels: sig.labels,
+        inception: rfc3339(sig.inception),
+        expiration: rfc3339(sig.expire),
+    }));
     return { name: qname, type: qtype, records, signatures };
+}
+
+// answer_record is rr, a record of z, as sigs cover it.
+function answer_record(v: Verifier, z: DNSSecZone, rr: ResourceRecord, sigs: readonly RRSig[]): AnswerRecord {
+    let rdata: Uint8Array;
+    try {
+        rdata = signed_rdata(z, rr);
+    } catch (err: unknown) {
+        throw new VerifierError(`verifier: answer ${rr.label}: ${error_message(err)}`);
+    }
+    return {
+        name: signed_name(rr.label),
+        ttl: signed_ttl(v, rr.ttl, sigs),
+        class: rr.rrclass,
+        type: rr.type,
+        value: signed_value(rr, rdata),
+        rdata: Buffer.from(rdata).toString('base64'),
+    };
 }

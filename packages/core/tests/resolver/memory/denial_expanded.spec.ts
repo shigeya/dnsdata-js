@@ -4,15 +4,19 @@
 // prove NODATA, NXDOMAIN or a wildcard answer.
 // Ports dnsdata-go `resolver/memory/denial_proof_test.go`.
 
-import { DNSKey } from '../../../src/dnssec/dnssec_rr';
+import { DNSKey, DNSRR_NSEC3 } from '../../../src/dnssec/dnssec_rr';
 import { DNSSecZone } from '../../../src/dnssec/dnssec_zone';
 import { register_dnssec_handlers_into } from '../../../src/dnssec/handlers';
+import * as signer from '../../../src/dnssec/signer';
 import { verifies_in } from '../../../src/verifier/negative';
+import { base32hex_encode } from '../../../src/wire/rdata_decoder';
 import { ResourceRecord } from '../../../src/zone/dns_zone';
 import { Registry } from '../../../src/zone/registry';
 import {
-    MODES, NSEC_KIND, REJECTED, T, build_denial_zones, denials, outcome, relabelled, run_script,
+    MODES, NSEC3_KIND, NSEC_KIND, REJECTED, T, build_denial_zones, denials, outcome, relabelled, run_script,
 } from './denial_helpers';
+import { fixedKey } from './helpers';
+import { record, relabel, signed_by } from './record_helpers';
 
 const UNSUPPORTED_ALGORITHM = 200;
 
@@ -32,6 +36,21 @@ it('takes a check that cannot be carried out as not verified', () => {
     add('RRSIG', `NSEC ${UNSUPPORTED_ALGORITHM} 1 3600 20300101000000 20200101000000 ${key.key_tag} test. AQIDBA==`);
     expect(() => zone.verify_rrset('test.', T('NSEC'))).toThrow('unsupported algorithm');
     expect(verifies_in(zone, 'test.', 'test.', T('NSEC'))).toBe(false);
+});
+
+// The same for an NSEC3. No signer makes one at a wildcard, so this one is
+// signed by hand with the zone's key. It lists only MX at www.test., which
+// has an A as well.
+it.each(MODES)('an NSEC3 expanded from a wildcard denies nothing, cutDiscovery %s', async (mode) => {
+    const w = build_denial_zones(NSEC3_KIND);
+    const next = base32hex_encode(DNSRR_NSEC3.compute_hash('www.test.', 1, 0, new Uint8Array(0)));
+    const made = record('*.test.', 'NSEC3', `1 0 0 - ${next} MX RRSIG`);
+    const sig = signed_by(fixedKey('test.', 'test-ksk', signer.FlagsKSK), 'test.', [made]);
+    const at = `${next.toLowerCase()}.test.`;
+    // Without DS answers, which carry the zone's own NSEC3 at that hash.
+    const res = await run_script(w, mode,
+        { qname: 'www.test.', qtype: 'A', records: [relabel(made, at), relabel(sig, at)], dsRecords: [] });
+    expect(outcome(res)).toMatch(REJECTED);
 });
 
 describe.each(MODES)('an NSEC expanded from a wildcard, cutDiscovery %s', (mode) => {

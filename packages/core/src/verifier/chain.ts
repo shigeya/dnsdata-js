@@ -415,7 +415,7 @@ async function resolve_leaf(v: Verifier, currentZone: DNSSecZone, currentName: s
         // that actually has its own rrset.
         const wc = proven_wildcard(v, currentZone, currentName, qname, qtype, check.sigs, result);
         if (wc.failed) return wc.failed;
-        const answer = build_answer(currentZone, currentName, qname, qtype);
+        const answer = build_answer(v, currentZone, currentName, qname, qtype);
         if (wc.wildcard) return { verdict: Verdict.Secure, wildcard: wc.wildcard, answer };
         return { verdict: Verdict.Secure, answer };
     }
@@ -440,18 +440,18 @@ async function resolve_leaf(v: Verifier, currentZone: DNSSecZone, currentName: s
 
     // No alias — fall back to negative-existence proofs.
     const noData = prove_no_data(currentZone, currentName, qname, qtype);
-    if (noData) return denial_outcome(Verdict.SecureNoData, noData, currentZone, currentName);
+    if (noData) return denial_outcome(v, Verdict.SecureNoData, noData, currentZone, currentName);
     const nxDomain = prove_nx_domain(currentZone, currentName, qname);
-    if (nxDomain) return denial_outcome(Verdict.SecureNXDomain, nxDomain, currentZone, currentName);
+    if (nxDomain) return denial_outcome(v, Verdict.SecureNXDomain, nxDomain, currentZone, currentName);
     return { verdict: Verdict.Indeterminate };
 }
 
 // denial_outcome is the outcome of a hop that ends in denial, proven in
 // zone: verdict, or Insecure when the proof rests on an Opt-Out span
 // (RFC 5155 §9.2).
-function denial_outcome(verdict: Verdict, denial: Denial, zone: DNSSecZone, zoneName: string): HopOutcome {
+function denial_outcome(v: Verifier, verdict: Verdict, denial: Denial, zone: DNSSecZone, zoneName: string): HopOutcome {
     if (denial.span) return opt_out_outcome(denial.span);
-    return { verdict, negativeReason: denial.reason, negativeSoa: negative_soa(zone, zoneName) };
+    return { verdict, negativeReason: denial.reason, negativeSoa: negative_soa(v, zone, zoneName) };
 }
 
 // Issues one resolver Query and appends every returned record to

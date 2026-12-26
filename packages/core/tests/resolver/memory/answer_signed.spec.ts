@@ -1,0 +1,221 @@
+// Every field of an Answer that says something about the data must be what
+// the signatures covered, whatever text a resolver hands the record over
+// in: the value, the TTL, the class, the owner name and how many records
+// there are.
+// Ports dnsdata-go `resolver/memory/answer_signed_test.go`.
+
+import * as signer from '../../../src/dnssec/signer';
+import { new_authority, with_zone } from '../../../src/resolver/memory';
+import { ResolverResponse } from '../../../src/resolver/response';
+import { RRTypeName } from '../../../src/types/dns_type_table';
+import { Resolver } from '../../../src/verifier/resolver';
+import { Result } from '../../../src/verifier/result';
+import { ResourceRecord } from '../../../src/zone/dns_zone';
+import { MODES, REJECTED, SignedTest, T, outcome, validate } from './denial_helpers';
+import { expiration, fixedKey, inception, readZone } from './helpers';
+import { Edit, Edited, TTL, of_type, record, relabel } from './record_helpers';
+
+const ZONE_TEXT = `$ORIGIN test.
+$TTL 3600
+@ SOA ns.test. hostmaster.test. 1 7200 3600 1209600 4294967295
+@ NS ns.test.
+ns A 192.0.2.1
+a A 192.0.2.10
+a A 192.0.2.11
+aaaa AAAA 2001:db8::1
+mx MX 65535 mail.test.
+srv SRV 1 65535 443 www.test.
+txt TXT "one word" "two"
+spf TXT v=spf1
+caa CAA 255 issue "ca.test"
+ptr PTR www.test.
+tlsa TLSA 3 1 1 00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff
+sshfp SSHFP 4 2 00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff
+hinfo HINFO "cpu" "os"
+naptr NAPTR 100 65535 "u" "E2U+sip" "!^.*$!sip:a@test!" .
+uri URI 10 65535 "https://www.test/"
+rp RP admin.test. txt.test.
+loc LOC 35 0 0.000 N 139 0 0.000 E 10m 1m 10m 10m
+svcb SVCB 1 www.test. alpn=h2 port=65535
+https HTTPS 1 . alpn=h2
+cert CERT 1 65535 8 AAEC
+openpgpkey OPENPGPKEY AAEC
+al CNAME a.test.
+dn DNAME test.
+`;
+
+function build(): SignedTest {
+    const opts = { inception, expiration };
+    const rootKSK = fixedKey('.', 'root-ksk', signer.FlagsKSK);
+    const tldKSK = fixedKey('test.', 'test-ksk', signer.FlagsKSK);
+    const root = readZone(`. 86400 SOA a.root.test. hostmaster.root.test. 1 1800 900 604800 86400
+. 86400 NS a.root.test.
+test. 86400 NS ns.test.
+test. 86400 DS ${tldKSK.ds(signer.DigestSHA256)}
+`);
+    const tld = signer.sign_zone(readZone(ZONE_TEXT), 'test.', [tldKSK], opts);
+    const auth = new_authority(
+        with_zone('.', signer.sign_zone(root, '.', [rootKSK], opts)),
+        with_zone('test.', tld),
+    );
+    return { auth, tld, rootKSK };
+}
+
+// TAILS are texts to put behind a value.
+const TAILS = [
+    ' 203.0.113.66', ' 10 evil.test.', '\tx', '\nx', ' ; x', '\u00a0x', ' "x"', ' evil=1', ' 00', '\\032x', '\x00x', 'x',
+];
+// LARGEST are the largest numbers a field of 8, 16 and 32 bits holds, with
+// numbers it does not hold: two that are far too large, and the one that
+// has the same low bits.
+const LARGEST: ReadonlyArray<readonly [string, readonly string[]]> = [
+    ['255', ['99999999999', '18446744073709551616', '511']],
+    ['65535', ['99999999999', '18446744073709551616', '131071']],
+    ['4294967295', ['99999999999', '18446744073709551616', '8589934591']],
+];
+
+// rewordings are other texts for value: with more behind it, and with
+// numbers that a field cannot hold. A record sent with one of them can
+// still encode to the RDATA that was signed.
+function rewordings(value: string): string[] {
+    return [
+        ...TAILS.map((tail) => value + tail),
+        ...LARGEST.filter(([most]) => value.includes(most))
+            .flatMap(([most, others]) => others.map((other) => value.replace(most, other))),
+        ' ' + value, '0' + value, '+' + value, 'x ' + value,
+    ];
+}
+
+const REWORDINGS = rewordings('255 65535 4294967295').length;
+
+// answer_text is the outcome with every record of the answer.
+function answer_text(res: Result): string {
+    const records = (res.answer?.records ?? []).map((rr) =>
+        [rr.name, rr.ttl, rr.class, rr.type, rr.value, rr.rdata].join(' '));
+    return [outcome(res), ...records.sort()].join('\n');
+}
+
+// signed_questions are the RRsets of the zone.
+function signed_questions(w: SignedTest): Array<[string, string]> {
+    const seen = new Map<string, [string, string]>();
+    for (const rr of w.tld.all_records()) {
+        if (rr.type !== T('RRSIG')) seen.set(`${rr.label}/${rr.type}`, [rr.label, RRTypeName(rr.type)]);
+    }
+    return [...seen.values()];
+}
+
+const w = build();
+
+describe.each(MODES)('an answer holds what was signed, cutDiscovery %s', (mode) => {
+    // A record whose text says more than the RDATA its signature covers is
+    // answered as that RDATA, or not at all; sent next to the record itself
+    // it is not a further record.
+    it.each(signed_questions(w))('%s %s in other words', async (qname, qtype) => {
+        const reworded = (rr: ResourceRecord, i: number): ResourceRecord => {
+            const words = rewordings(rr.value);
+            return record(rr.label, RRTypeName(rr.type), words[i % words.length]);
+        };
+        const want = answer_text(await validate(w, w.auth, mode, qname, qtype));
+        const failures: string[] = [];
+        for (let i = 0; i < REWORDINGS; i++) {
+            const edits: ReadonlyArray<readonly [string, Edit]> = [
+                ['instead', (records) => records.map((rr) => (rr.type === T('RRSIG') ? rr : reworded(rr, i)))],
+                ['next to it', (records) => [...records, ...of_type(records, qtype).map((rr) => reworded(rr, i))]],
+            ];
+            for (const [what, edit] of edits) {
+                let got: string;
+                try {
+                    got = answer_text(await validate(w, new Edited(w.auth, [[qname, qtype, edit]]), mode, qname, qtype));
+                } catch {
+                    continue; // a value that does not parse
+                }
+                if (got !== want && !REJECTED.test(got)) failures.push(`rewording ${i} ${what}: ${got}, want ${want}`);
+            }
+        }
+        expect(failures).toEqual([]);
+    });
+});
+
+// The value of an answer is the text a record read off the wire has, in the
+// letter case received.
+it.each([
+    ['mx.test.', 'MX', '65535 Mail.Test.', '65535 Mail.Test.'],
+    ['mx.test.', 'MX', '65535   mail.test.  x', '65535 mail.test.'],
+    ['txt.test.', 'TXT', '"one word" two', '"one word" "two"'],
+    ['spf.test.', 'TXT', 'v=spf1', '"v=spf1"'],
+    ['sshfp.test.', 'SSHFP', '4 2 00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff',
+        '\\# 34 040200112233445566778899aabbccddeeff00112233445566778899aabbccddeeff'],
+])('answers %s %s received as %s with %s', async (qname, qtype, received, want) => {
+    const edit: Edit = (records) => [...of_type(records, 'RRSIG'), record(qname, qtype, received)];
+    const res = await validate(w, new Edited(w.auth, [[qname, qtype, edit]]), 'label', qname, qtype);
+    expect([outcome(res), res.answer?.records.map((rr) => rr.value)]).toEqual(['secure', [want]]);
+});
+
+// renamed validates a.test. A with the owner names and the signer spelled
+// as given.
+function renamed(owner: string, by: string): Promise<Result> {
+    const edit: Edit = (records) => records.map((rr) => (rr.type === T('RRSIG')
+        ? record(owner, 'RRSIG', rr.value.replace(' test. ', () => ` ${by} `))
+        : relabel(rr, owner)));
+    return validate(w, new Edited(w.auth, [['a.test.', 'A', edit]]), 'label', 'a.test.', 'A');
+}
+
+// The owner of an answered record and the signer are the names as received
+// if only the case of letters differs, and otherwise as a name read off the
+// wire is written.
+it.each([
+    ['A.Test.', 'Test.', 'A.Test.', 'Test.'],
+    ['\\097.test.', 'te\\115t.', 'a.test.', 'test.'],
+    ['.a.test.', '.test.', 'a.test.', 'test.'],
+])('names %s and %s are answered as %s and %s', async (owner, by, want_owner, want_signer) => {
+    const res = await renamed(owner, by);
+    expect([outcome(res), res.answer?.records[0].name, res.answer?.signatures[0].signer])
+        .toEqual(['secure', want_owner, want_signer]);
+});
+
+// A name with an empty label in it has no wire form, so it is no spelling
+// of the name asked for.
+it.each([['a..test.', 'test.'], ['a.test.', 'test..']])('names %s and %s are not used', async (owner, by) => {
+    expect(outcome(await renamed(owner, by))).toMatch(REJECTED);
+});
+
+// The TTL is not above the time the signature has left.
+it('answers with a TTL that ends when the signature expires', async () => {
+    const left = 90;
+    const res = await validate(w, w.auth, 'label', 'a.test.', 'A', new Date(expiration.getTime() - left * 1000));
+    expect([outcome(res), res.answer?.records[0].ttl]).toEqual(['secure', left]);
+});
+
+// WithTTL answers as the authority does, with ttl on every record.
+class WithTTL implements Resolver {
+    constructor(private readonly ttl: number) {}
+
+    async query(name: string, qtype: number, signal?: AbortSignal): Promise<ResolverResponse> {
+        const resp = await w.auth.query(name, qtype, signal);
+        const records = resp.records.map((rr) =>
+            new ResourceRecord(rr.label, this.ttl, rr.rrclass, rr.type, rr.value));
+        return { ...resp, records };
+    }
+}
+
+// The TTL of an answer, of an alias and of the SOA of a denial is at most
+// the one that was signed (RFC 4035 §5.3.3). A shorter one is kept as
+// received.
+it.each([[2 ** 30, TTL], [60, 60]])('answers a TTL of %i with %i', async (received, want) => {
+    const resolver = new WithTTL(received);
+    const alias = await validate(w, resolver, 'label', 'al.test.', 'A');
+    expect([alias.aliases?.map((a) => a.ttl), alias.answer?.records[0].ttl]).toEqual([[want], want]);
+    const dname = await validate(w, resolver, 'label', 'a.dn.test.', 'A');
+    expect(dname.aliases?.map((a) => a.ttl)).toEqual([want]);
+    const denial = await validate(w, resolver, 'label', 'a.test.', 'MX');
+    expect([denial.negativeSoa?.ttl, denial.negativeSoa?.negativeTtl]).toEqual([want, want]);
+});
+
+// The original TTL is the one in the octets signed, also when the RRSIG is
+// received with a number its field cannot hold.
+it('takes the original TTL from the octets signed', async () => {
+    const edit: Edit = (records) => records.map((rr) => new ResourceRecord(rr.label, 2 ** 30, rr.rrclass, rr.type,
+        rr.type === T('RRSIG') ? rr.value.replace(` ${TTL} `, ` ${TTL + 2 ** 32} `) : rr.value));
+    const res = await validate(w, new Edited(w.auth, [['a.test.', 'A', edit]]), 'label', 'a.test.', 'A');
+    expect((res.answer?.records ?? []).filter((rr) => rr.ttl > TTL)).toEqual([]);
+});

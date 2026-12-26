@@ -139,10 +139,13 @@ export interface Answer {
     signatures: AnswerSignature[];
 }
 
-// AnswerRecord is one record of a validated RRset. value is the
-// presentation form as received (RFC 3597 `\# …` for types the library
-// does not decode); rdata is the base64 of the RDATA octets the
-// signature covered (Go's []byte in JSON; Result stays plain JSON).
+// AnswerRecord is one record of a validated RRset. rdata is the base64 of
+// the RDATA octets the signature covered (Go's []byte in JSON; Result
+// stays plain JSON) and value their presentation form (RFC 3597 `\# …` for
+// types the library does not decode), with the letter case of names as
+// received; other text a value was received with is not part of it. ttl is
+// the one received, but not above the signed original TTL nor the time
+// until the signature expires (RFC 4035 §5.3.3).
 export interface AnswerRecord {
     name:  string;
     ttl:   number;
@@ -165,9 +168,8 @@ export interface AnswerSignature {
 }
 
 // NegativeSOA is the signature-verified SOA behind a secure negative
-// answer. ttl is the SOA record's TTL as received (as for
-// AnswerRecord.ttl); minimum is the SOA's MINIMUM field; negativeTtl
-// is the smaller of the two, how long the negative answer may be
+// answer. ttl is the SOA record's TTL, bounded as AnswerRecord.ttl is;
+// minimum is the SOA's MINIMUM field; negativeTtl is the smaller of the two, how long the negative answer may be
 // cached (RFC 2308 §5).
 export interface NegativeSOA {
     zone:        string;
@@ -200,9 +202,9 @@ export interface WildcardInfo {
 // an ancestor of it. The name queried in a hop is the original qname
 // for the first hop and the previous hop's `target` after that.
 // `zone` names the zone that signed the redirect, `ttl` is the TTL of
-// the signed CNAME or DNAME record as received (the smallest, should
-// the RRset hold several; for a DNAME hop the DNAME's, not that of the
-// CNAME synthesised from it), and `verdict` is
+// the signed CNAME or DNAME record (the smallest, should the RRset hold
+// several), bounded as AnswerRecord.ttl is (for a DNAME hop the DNAME's,
+// not that of the CNAME synthesised from it), and `verdict` is
 // the per-hop classification — useful for callers that want to know
 // which hop introduced the worst-of contribution to the overall
 // verdict.

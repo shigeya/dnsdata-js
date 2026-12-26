@@ -85,9 +85,10 @@ export class Scripted implements Resolver {
     }
 }
 
-export function validate(w: SignedTest, resolver: Resolver, mode: CutDiscovery, qname: string, qtype: string): Promise<Result> {
+export function validate(w: SignedTest, resolver: Resolver, mode: CutDiscovery, qname: string, qtype: string,
+                         clock: Date = now): Promise<Result> {
     return new Verifier({
-        resolver, trustAnchors: signer.root_anchors(w.rootKSK), now: () => now,
+        resolver, trustAnchors: signer.root_anchors(w.rootKSK), now: () => clock,
         zoneHandlers: true, cutDiscovery: mode,
     }).validate(qname, T(qtype));
 }
