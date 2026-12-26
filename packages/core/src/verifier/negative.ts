@@ -4,7 +4,8 @@
 import { DNSSecZone, KeyVerifyMode } from '../dnssec/dnssec_zone';
 import { DNSRR_NSEC, DNSRR_NSEC3, owner_hash_from_name } from '../dnssec/dnssec_rr';
 import { StringToRRType } from '../types/dns_type_table';
-import { equal_canonical_names, label_count } from '../dnssec/dnssec_util';
+import { SigStatus } from '../dnssec/sigcheck';
+import { equal_canonical_names, label_count, rrsig_labels } from '../dnssec/dnssec_util';
 import { closest_encloser_proof_nsec3, is_strict_subdomain } from './leaf_negative';
 import { ReasonCode } from './reason';
 import { HopOutcome } from './result';
@@ -160,11 +161,16 @@ export function bytes_equal(a: Uint8Array, b: Uint8Array): boolean {
 }
 
 // verifies_in reports whether the (owner, rrtype) rrset of z, the zone
-// named zone_name, verifies under an RRSIG whose signer is zone_name
-// (RFC 4035 §5.3.1). Throws the error verify_rrset throws when the check
-// cannot be carried out.
+// named zone_name, verifies as a record of owner itself: under an RRSIG
+// whose signer is zone_name (RFC 4035 §5.3.1) and whose Labels field is
+// that of owner. An rrset expanded from a wildcard verifies with a smaller
+// one, but an NSEC or NSEC3 then says nothing about owner. A check that
+// cannot be carried out counts as not verified.
 export function verifies_in(z: DNSSecZone, zone_name: string, owner: string, rrtype: number): boolean {
-    return z.verify_rrset(owner, rrtype, KeyVerifyMode.None, zone_name);
+    const labels = rrsig_labels(owner);
+    return z.find_rrsigs(owner, rrtype, zone_name)
+        .filter((sig) => sig.labels === labels)
+        .some((sig) => z.check_rrsig(owner, rrtype, sig, KeyVerifyMode.None).status === SigStatus.Verified);
 }
 
 // prove_no_ds_with_nsec searches for a matching-owner NSEC at the

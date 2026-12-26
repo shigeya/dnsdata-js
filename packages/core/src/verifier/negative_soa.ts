@@ -27,21 +27,9 @@ export function negative_soa(z: DNSSecZone, zoneName: string): NegativeSOA | und
     if (rrset.length === 0) return undefined;
     const minimum = soa_minimum(rrset[0].value);
     if (minimum === undefined) return undefined;
-    if (!soa_verified(z, zoneName)) return undefined;
+    if (!verifies_in(z, zoneName, zoneName, TYPE_SOA)) return undefined;
     const ttl = min_ttl(rrset);
     return { zone: zoneName, ttl, minimum, negativeTtl: Math.min(ttl, minimum) };
-}
-
-// soa_verified reports whether an RRSIG over the SOA, by the zone itself
-// (RFC 4035 §5.3.1), verifies. A check that cannot be carried out
-// (verify_rrset throws, e.g. for an unsupported algorithm) counts as not
-// verified, as in dnsdata-go.
-function soa_verified(z: DNSSecZone, zoneName: string): boolean {
-    try {
-        return verifies_in(z, zoneName, zoneName, TYPE_SOA);
-    } catch {
-        return false;
-    }
 }
 
 // soa_minimum parses the MINIMUM field out of SOA RDATA in presentation
