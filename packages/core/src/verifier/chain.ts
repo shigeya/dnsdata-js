@@ -577,12 +577,7 @@ function apply_records(records: ResourceRecord[], z: DNSSecZone, name: string, q
 // them (dnsdata-go UF-012). An RRSIG whose value does not parse falls
 // back to the query type, the key used before.
 function rrsig_covered_mnemonic(rr: ResourceRecord, z: DNSSecZone, qtype: number): string {
-    let handler: unknown = null;
-    try {
-        handler = rr.get_handler(z.get_registry());
-    } catch {
-        handler = null;
-    }
+    const handler = z.handler(rr);
     return qtype_mnemonic(handler instanceof RRSig ? handler.type_covered : qtype);
 }
 

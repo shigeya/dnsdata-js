@@ -13,6 +13,7 @@
 //   type(decimal or mnemonic) key_tag(decimal) algorithm(decimal or mnemonic) certificate(base64)
 
 import { WireBuilder } from '../../wire/dns_wire_util';
+import { parse_uint } from '../../wire/uint';
 import { ResourceRecord, ResourceRecordHandler } from '../dns_zone';
 import { DNSZonePresentationFormatError } from '../../dns_exception';
 
@@ -32,9 +33,7 @@ const CERT_TYPE_MAP: Record<string, number> = {
 
 function parseCertType(s: string): number {
     if (s in CERT_TYPE_MAP) return CERT_TYPE_MAP[s];
-    const n = parseInt(s);
-    if (!isNaN(n)) return n;
-    throw new DNSZonePresentationFormatError("CERT: invalid certificate type: " + s);
+    return parse_uint(s, 16, 'CERT type');
 }
 
 export class DNSRR_CERT extends ResourceRecordHandler {
@@ -52,8 +51,8 @@ export class DNSRR_CERT extends ResourceRecordHandler {
         }
 
         this.cert_type = parseCertType(parts[0]);
-        this.key_tag = parseInt(parts[1]);
-        this.algorithm = parseInt(parts[2]);
+        this.key_tag = parse_uint(parts[1], 16, 'CERT key tag');
+        this.algorithm = parse_uint(parts[2], 8, 'CERT algorithm');
         // Remaining parts are base64-encoded certificate (may be split across whitespace)
         const b64 = parts.slice(3).join('');
         this.certificate = new Uint8Array(Buffer.from(b64, 'base64'));

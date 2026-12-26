@@ -7,6 +7,7 @@
 // on it without an import cycle.
 
 import { DNSZonePresentationFormatError, DNSZoneRDataFormatError } from '../dns_exception';
+import { read_uint } from '../wire/uint';
 
 // GENERIC_RDATA_MARKER introduces the RFC 3597 §5 generic RDATA form.
 export const GENERIC_RDATA_MARKER = '\\#';
@@ -39,8 +40,8 @@ export function parse_generic_rdata(value: string): Uint8Array | null {
 }
 
 function parse_rdata_length(field: string): number {
-    const n = /^[0-9]+$/.test(field) ? Number(field) : NaN;
-    if (!(n <= MAX_RDATA_LENGTH)) {
+    const n = read_uint(field, 16);
+    if (n === null) {
         throw new DNSZonePresentationFormatError(`generic RDATA: length "${field}"`);
     }
     return n;

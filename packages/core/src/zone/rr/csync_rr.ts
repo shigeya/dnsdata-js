@@ -14,6 +14,7 @@
 //   e.g.  66 3 A NS AAAA
 
 import { WireBuilder } from '../../wire/dns_wire_util';
+import { parse_uint } from '../../wire/uint';
 import { StringToRRType } from '../../types/dns_type_table';
 import { ResourceRecord, ResourceRecordHandler } from '../dns_zone';
 // RFC 7477 §2: Type Bit Map uses same encoding as NSEC (RFC 4034 §4.1.2).
@@ -35,8 +36,8 @@ export class DNSRR_CSYNC extends ResourceRecordHandler {
             throw new DNSZonePresentationFormatError("CSYNC: Presentation format error: " + value);
         }
 
-        this.soa_serial = parseInt(parts[0]);
-        this.flags = parseInt(parts[1]);
+        this.soa_serial = parse_uint(parts[0], 32, 'CSYNC SOA serial');
+        this.flags = parse_uint(parts[1], 16, 'CSYNC flags');
 
         // Parse type mnemonics (remaining tokens)
         this.covered_types = [];

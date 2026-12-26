@@ -5,6 +5,7 @@ import * as crypto from 'crypto';
 import { WireBuilder } from '../wire/dns_wire_util';
 import { canonical_name } from '../wire/canonical_name';
 import { domain_name2wire } from '../wire/dns_wire';
+import { parse_uint } from '../wire/uint';
 import { StringToRRType } from '../types/dns_type_table';
 import { ResourceRecord, ResourceRecordHandler } from '../zone/dns_zone';
 import { DNSZonePresentationFormatError } from '../dns_exception';
@@ -33,9 +34,9 @@ export class DNSRR_NSEC3 extends ResourceRecordHandler {
         const parts = value.trim().split(/\s+/);
         if (parts.length < 5) throw new DNSZonePresentationFormatError("NSEC3: Presentation format error: " + value);
 
-        this.hash_algorithm = parseInt(parts[0]);
-        this.flags = parseInt(parts[1]);
-        this.iterations = parseInt(parts[2]);
+        this.hash_algorithm = parse_uint(parts[0], 8, 'NSEC3 hash algorithm');
+        this.flags = parse_uint(parts[1], 8, 'NSEC3 flags');
+        this.iterations = parse_uint(parts[2], 16, 'NSEC3 iterations');
         this.salt = parts[3] === '-' ? new Uint8Array(0) : new Uint8Array(Buffer.from(parts[3], 'hex'));
         this.next_hashed_owner = base32hex_decode(parts[4]);
 
@@ -156,9 +157,9 @@ export class DNSRR_NSEC3PARAM extends ResourceRecordHandler {
         const parts = value.trim().split(/\s+/);
         if (parts.length < 4) throw new DNSZonePresentationFormatError("NSEC3PARAM: Presentation format error: " + value);
 
-        this.hash_algorithm = parseInt(parts[0]);
-        this.flags = parseInt(parts[1]);
-        this.iterations = parseInt(parts[2]);
+        this.hash_algorithm = parse_uint(parts[0], 8, 'NSEC3PARAM hash algorithm');
+        this.flags = parse_uint(parts[1], 8, 'NSEC3PARAM flags');
+        this.iterations = parse_uint(parts[2], 16, 'NSEC3PARAM iterations');
         this.salt = parts[3] === '-' ? new Uint8Array(0) : new Uint8Array(Buffer.from(parts[3], 'hex'));
     }
 

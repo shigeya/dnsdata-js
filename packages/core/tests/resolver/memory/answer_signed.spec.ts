@@ -207,18 +207,37 @@ it.each([[2 ** 30, TTL], [60, 60]])('answers a TTL of %i with %i', async (receiv
     const alias = await validate(w, resolver, 'label', 'al.test.', 'A');
     expect([alias.aliases?.map((a) => a.ttl), alias.answer?.records[0].ttl]).toEqual([[want], want]);
     const dname = await validate(w, resolver, 'label', 'a.dn.test.', 'A');
-    expect(dname.aliases?.map((a) => a.ttl)).toEqual([want]);
+    expect(dname.aliases?.map((a) => [a.type, a.ttl])).toEqual([['dname', want]]);
     const denial = await validate(w, resolver, 'label', 'a.test.', 'MX');
     expect([denial.negativeSoa?.ttl, denial.negativeSoa?.negativeTtl]).toEqual([want, want]);
 });
 
-// The original TTL is the one in the octets signed, also when the RRSIG is
-// received with a number its field cannot hold.
-it('takes the original TTL from the octets signed', async () => {
-    const edit: Edit = (records) => records.map((rr) => new ResourceRecord(rr.label, 2 ** 30, rr.rrclass, rr.type,
-        rr.type === T('RRSIG') ? rr.value.replace(` ${TTL} `, ` ${TTL + 2 ** 32} `) : rr.value));
-    const res = await validate(w, new Edited(w.auth, [['a.test.', 'A', edit]]), 'label', 'a.test.', 'A');
-    expect((res.answer?.records ?? []).filter((rr) => rr.ttl > TTL)).toEqual([]);
+describe.each(MODES)('the records and signatures of an answer, cutDiscovery %s', (mode) => {
+    // An RRset has one class, which its signatures cover, so one of its
+    // records sent in another class is not answered.
+    it.each([0, 1])('record %i in another class', async (changed) => {
+        const edit: Edit = (records) => [
+            ...of_type(records, 'A').map((rr, i) => (i === changed ? record(rr.label, 'A', rr.value, 'CHAOS') : rr)),
+            ...of_type(records, 'RRSIG'),
+        ];
+        const res = await validate(w, new Edited(w.auth, [['a.test.', 'A', edit]]), mode, 'a.test.', 'A');
+        expect(outcome(res)).toMatch(REJECTED);
+    });
+
+    // A signature that does not verify, or does not parse, is not listed
+    // with the one that does, and its TTL does not count.
+    it.each([
+        ['does not verify', '7200'], ['does not parse', String(2 ** 32 + TTL)],
+    ])('an RRSIG that %s', async (_what, ttl) => {
+        const edit: Edit = (records) => {
+            const sig = of_type(records, 'RRSIG')[0];
+            return [record(sig.label, 'RRSIG', sig.value.replace(` ${TTL} `, ` ${ttl} `)), ...records];
+        };
+        const want = await validate(w, w.auth, mode, 'a.test.', 'A');
+        const res = await validate(w, new Edited(w.auth, [['a.test.', 'A', edit]]), mode, 'a.test.', 'A');
+        expect([outcome(res), res.answer]).toEqual(['secure', want.answer]);
+        expect(res.answer?.signatures).toHaveLength(1);
+    });
 });
 
 const CYCLE = 2 ** 32; // seconds after which the 32 bits of a date repeat
@@ -253,12 +272,7 @@ describe.each(MODES)('a validity window 2^32 seconds away, cutDiscovery %s', (mo
         const resolver = new WithWindow(
             `${write(seconds(expiration) + until_shift)} ${write(seconds(inception) + from_shift)}`);
         for (const [qname, qtype] of [['a.test.', 'A'], ['gone.test.', 'A'], ['a.test.', 'MX']]) {
-            let got: string;
-            try {
-                got = outcome(await validate(w, resolver, mode, qname, qtype, clock));
-            } catch {
-                continue; // no such date
-            }
+            const got = outcome(await validate(w, resolver, mode, qname, qtype, clock));
             expect([qname, qtype, got]).toEqual([qname, qtype, expect.stringMatching(REJECTED)]);
         }
     });

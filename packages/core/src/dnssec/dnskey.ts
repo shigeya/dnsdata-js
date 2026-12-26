@@ -8,6 +8,7 @@
 import * as crypto from 'crypto';
 import { WireBuilder } from '../wire/dns_wire_util';
 import { domain_name2wire } from '../wire/dns_wire';
+import { parse_uint } from '../wire/uint';
 import { ResourceRecord, ResourceRecordHandler } from '../zone/dns_zone';
 import { DNSZonePresentationFormatError } from '../dns_exception';
 import { AlgoED25519, AlgoRSAMD5 } from '../types/algorithm';
@@ -154,9 +155,9 @@ export class DNSKey extends ResourceRecordHandler {
             // The key must not be empty (UF-013; dnsdata-go `ParseDNSKey` rejects it too).
             const m = flags_or_value.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(.+)$/);
             if (!m) throw new DNSZonePresentationFormatError("DNSKEY: Presentation format error: " + flags_or_value);
-            this.flags = parseInt(m[1]);
-            this.protocol = parseInt(m[2]);
-            this.algorithm = parseInt(m[3]);
+            this.flags = parse_uint(m[1], 16, 'DNSKEY flags');
+            this.protocol = parse_uint(m[2], 8, 'DNSKEY protocol');
+            this.algorithm = parse_uint(m[3], 8, 'DNSKEY algorithm');
             this.key_data = new Uint8Array(Buffer.from(m[4].replace(/\s+/g, ''), 'base64'));
         } else {
             this.flags = flags_or_value;

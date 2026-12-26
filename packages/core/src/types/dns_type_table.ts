@@ -6,6 +6,7 @@ import {
     UnknownRRTypeError,
     UnknownRRClassError,
 } from '../dns_exception';
+import { read_uint } from '../wire/uint';
 
 type ns_opcode = number;
 type ns_rcode = number;
@@ -194,17 +195,13 @@ export function RRTypeToString(type: ns_type)
 // matched case-insensitively).
 const GENERIC_TYPE_PREFIX = 'TYPE';
 const GENERIC_CLASS_PREFIX = 'CLASS';
-const MAX_UINT16 = 0xFFFF;
 
 // Parses `<prefix><decimal>` case-insensitively. Returns null for
 // anything else, including signs, whitespace and out-of-range values.
 function parse_generic_mnemonic(str: string, prefix: string): number | null {
     if (str.length <= prefix.length) return null;
     if (str.slice(0, prefix.length).toUpperCase() !== prefix) return null;
-    const digits = str.slice(prefix.length);
-    if (!/^[0-9]+$/.test(digits)) return null;
-    const n = Number(digits);
-    return n <= MAX_UINT16 ? n : null;
+    return read_uint(str.slice(prefix.length), 16);
 }
 
 // RRTypeName returns the mnemonic for type, falling back to the RFC 3597

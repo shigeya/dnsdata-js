@@ -13,6 +13,7 @@
 //   _http._tcp.example.com.  IN  URI  10 1 "http://www.example.com/path"
 
 import { WireBuilder } from '../../wire/dns_wire_util';
+import { parse_uint } from '../../wire/uint';
 import { ResourceRecord, ResourceRecordHandler } from '../dns_zone';
 import { DNSZonePresentationFormatError } from '../../dns_exception';
 
@@ -56,8 +57,8 @@ function parseURI(value: string): { priority: number; weight: number; target: st
     }
 
     return {
-        priority: parseInt(m[1]),
-        weight: parseInt(m[2]),
+        priority: parse_uint(m[1], 16, 'URI priority'),
+        weight: parse_uint(m[2], 16, 'URI weight'),
         target: m[3],
     };
 }

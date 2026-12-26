@@ -2,6 +2,7 @@
 
 import * as crypto from 'crypto';
 import { WireBuilder } from '../wire/dns_wire_util';
+import { parse_uint } from '../wire/uint';
 import { ResourceRecord, ResourceRecordHandler } from '../zone/dns_zone';
 import { DNSZonePresentationFormatError } from '../dns_exception';
 
@@ -28,9 +29,9 @@ export class DNSRR_DS extends ResourceRecordHandler {
         const m = value.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(.+)$/);
         if (!m) throw new DNSZonePresentationFormatError("DS: Presentation format error: " + value);
 
-        this.key_tag = parseInt(m[1]);
-        this.algorithm = parseInt(m[2]);
-        this.digest_type = parseInt(m[3]);
+        this.key_tag = parse_uint(m[1], 16, 'DS key tag');
+        this.algorithm = parse_uint(m[2], 8, 'DS algorithm');
+        this.digest_type = parse_uint(m[3], 8, 'DS digest type');
         this.digest = new Uint8Array(Buffer.from(m[4].replace(/\s+/g, ''), 'hex'));
     }
 

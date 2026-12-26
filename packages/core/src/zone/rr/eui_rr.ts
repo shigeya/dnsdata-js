@@ -10,6 +10,7 @@
 //   Hex digits separated by hyphens: e.g. "00-00-5e-00-53-2a"
 
 import { WireBuilder } from '../../wire/dns_wire_util';
+import { parse_uint } from '../../wire/uint';
 import { ResourceRecord, ResourceRecordHandler } from '../dns_zone';
 import { DNSZonePresentationFormatError } from '../../dns_exception';
 
@@ -29,7 +30,7 @@ export class DNSRR_EUI extends ResourceRecordHandler {
         }
         this.address = new Uint8Array(expectedLength);
         for (let i = 0; i < expectedLength; i++) {
-            this.address[i] = parseInt(parts[i], 16);
+            this.address[i] = parse_uint(parts[i], 8, 'EUI octet', 16);
         }
     }
 

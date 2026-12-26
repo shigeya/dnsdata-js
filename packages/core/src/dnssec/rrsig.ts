@@ -2,6 +2,7 @@
 
 import { WireBuilder } from '../wire/dns_wire_util';
 import { domain_name2wire } from '../wire/dns_wire';
+import { parse_uint, read_uint } from '../wire/uint';
 import { StringToRRType, RRTypeName } from '../types/dns_type_table';
 import { ResourceRecord, ResourceRecordHandler } from '../zone/dns_zone';
 import { DNSZonePresentationFormatError } from '../dns_exception';
@@ -68,12 +69,12 @@ export class RRSig extends ResourceRecordHandler {
             if (!m) throw new DNSZonePresentationFormatError("RRSIG: Presentation format error: " + value_or_label);
 
             this.type_covered = StringToRRType(m[1]);
-            this.algorithm = parseInt(m[2]);
-            this.labels = parseInt(m[3]);
-            this.original_ttl = parseInt(m[4]);
+            this.algorithm = parse_uint(m[2], 8, 'RRSIG algorithm');
+            this.labels = parse_uint(m[3], 8, 'RRSIG labels');
+            this.original_ttl = parse_uint(m[4], 32, 'RRSIG original TTL');
             this.expire = RRSig.datetime_str_to_int(m[5]);
             this.inception = RRSig.datetime_str_to_int(m[6]);
-            this.key_tag = parseInt(m[7]);
+            this.key_tag = parse_uint(m[7], 16, 'RRSIG key tag');
             this.signer = m[8];
             this.signature = new Uint8Array(Buffer.from(m[9].replace(/\s+/g, ''), 'base64'));
         }
@@ -85,7 +86,7 @@ export class RRSig extends ResourceRecordHandler {
     // range would be signed as one 2^32 seconds away. Throws
     // DNSZonePresentationFormatError for any other text.
     static datetime_str_to_int(ts: string): number {
-        const seconds = ts.length === DATE_LENGTH ? date_to_seconds(ts) : /^\d+$/.test(ts) ? Number(ts) : null;
+        const seconds = ts.length === DATE_LENGTH ? date_to_seconds(ts) : read_uint(ts, 32);
         if (seconds === null || seconds < 0 || seconds > MAX_UINT32) {
             throw new DNSZonePresentationFormatError(`RRSIG: date "${ts}" is malformed or out of range`);
         }

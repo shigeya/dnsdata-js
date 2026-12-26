@@ -12,6 +12,7 @@
 
 import { WireBuilder } from '../../wire/dns_wire_util';
 import { domain_name2wire_preserve_case, parse_domain_name } from '../../wire/dns_wire';
+import { parse_uint } from '../../wire/uint';
 import { ResourceRecord, ResourceRecordHandler } from '../dns_zone';
 import { DNSZonePresentationFormatError, DNSZoneRDataFormatError } from '../../dns_exception';
 
@@ -47,7 +48,7 @@ function parseSvcParamKey(keyStr: string): number {
     }
     // RFC 9460 §2.1: Unknown keys use "keyNNNNN" format
     const m = lower.match(/^key(\d+)$/);
-    if (m) return parseInt(m[1]);
+    if (m) return parse_uint(m[1], 16, 'SvcParamKey');
     throw new DNSZonePresentationFormatError(`SVCB: unknown SvcParamKey: ${keyStr}`);
 }
 
@@ -75,7 +76,7 @@ function encodeAlpn(value: string): Uint8Array {
 
 // RFC 9460 §7.2: port wire format: uint16 in network byte order
 function encodePort(value: string): Uint8Array {
-    const port = parseInt(value);
+    const port = parse_uint(value.trim(), 16, 'SVCB port');
     const buf = new Uint8Array(2);
     buf[0] = (port >> 8) & 0xff;
     buf[1] = port & 0xff;
@@ -88,8 +89,11 @@ function encodeIpv4Hint(value: string): Uint8Array {
     const result = new Uint8Array(addrs.length * 4);
     for (let i = 0; i < addrs.length; i++) {
         const octets = addrs[i].trim().split('.');
+        if (octets.length !== 4) {
+            throw new DNSZonePresentationFormatError(`SVCB: ipv4hint "${addrs[i]}" is not an IPv4 address`);
+        }
         for (let j = 0; j < 4; j++) {
-            result[i * 4 + j] = parseInt(octets[j]);
+            result[i * 4 + j] = parse_uint(octets[j], 8, 'SVCB ipv4hint octet');
         }
     }
     return result;
@@ -115,13 +119,16 @@ function ipv6ToBytes(addr: string): Uint8Array {
     if (parts.length === 2) {
         const left = parts[0] ? parts[0].split(':') : [];
         const right = parts[1] ? parts[1].split(':') : [];
-        const fill = 8 - left.length - right.length;
+        const fill = Math.max(0, 8 - left.length - right.length);
         groups = [...left, ...Array(fill).fill('0'), ...right];
     } else {
         groups = addr.split(':');
     }
+    if (groups.length !== 8) {
+        throw new DNSZonePresentationFormatError(`SVCB: ipv6hint "${addr}" is not an IPv6 address`);
+    }
     for (let i = 0; i < 8; i++) {
-        const val = parseInt(groups[i] || '0', 16);
+        const val = parse_uint(groups[i], 16, 'SVCB ipv6hint group', 16);
         result[i * 2] = (val >> 8) & 0xff;
         result[i * 2 + 1] = val & 0xff;
     }
@@ -210,7 +217,7 @@ export class DNSRR_SVCB extends ResourceRecordHandler {
             throw new DNSZonePresentationFormatError("SVCB/HTTPS: Presentation format error: " + value);
         }
 
-        this.priority = parseInt(tokens[0]);
+        this.priority = parse_uint(tokens[0], 16, 'SVCB priority');
         this.target = tokens[1];
         this.params = tokens.length > 2 ? parseSvcParams(tokens.slice(2)) : [];
     }

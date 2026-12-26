@@ -7,6 +7,7 @@
 // Fingerprint types: 1=SHA-1, 2=SHA-256 (RFC 6594)
 
 import { WireBuilder } from '../../wire/dns_wire_util';
+import { parse_uint } from '../../wire/uint';
 import { ResourceRecord, ResourceRecordHandler } from '../dns_zone';
 import { DNSZonePresentationFormatError } from '../../dns_exception';
 
@@ -21,8 +22,8 @@ export class DNSRR_SSHFP extends ResourceRecordHandler {
         const m = value.match(/^(\d+)\s+(\d+)\s+(.*)$/);
         if (!m) throw new DNSZonePresentationFormatError("SSHFP: Presentation format error: " + value);
 
-        this.algorithm = parseInt(m[1]);
-        this.fp_type = parseInt(m[2]);
+        this.algorithm = parse_uint(m[1], 8, 'SSHFP algorithm');
+        this.fp_type = parse_uint(m[2], 8, 'SSHFP fingerprint type');
         this.fingerprint = new Uint8Array(Buffer.from(m[3].replace(/\s+/g, ''), 'hex'));
     }
 

@@ -1,7 +1,7 @@
 // Ports dnsdata-go `internal/dnsname/dnsname_test.go`.
 
 import { equal_canonical_names } from '../../src/dnssec/dnssec_util';
-import { canonical_labels, canonical_name } from '../../src/wire/canonical_name';
+import { ascii_lower, canonical_labels, canonical_name } from '../../src/wire/canonical_name';
 import { domain_name2wire } from '../../src/wire/dns_wire';
 
 describe('canonical_name', () => {
@@ -52,6 +52,14 @@ describe('canonical_name', () => {
         expect(canonical_labels('')).toEqual([]);
         expect(canonical_labels('A\\.b.Test')).toEqual(['a\\.b', 'test']);
     });
+});
+
+// Letters outside ASCII that a Unicode mapping takes to an ASCII one, or to
+// a lower-case one, are left as they are (RFC 4343).
+it.each([
+    ['aZ-9.', 'az-9.'], ['\u212a\u017fS', '\u212a\u017fs'], ['\u00c9T\u00c9', '\u00c9t\u00c9'], ['\u00c0A', '\u00c0a'],
+])('ascii_lower of %j is %j', (s, want) => {
+    expect(ascii_lower(s)).toBe(want);
 });
 
 it('a character above 0xff is refused, not cut to its low 8 bits', () => {

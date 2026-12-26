@@ -68,10 +68,9 @@ export function verified_sigs(z: DNSSecZone, zone_name: string, owner: string, r
 
 // signed_ttl returns ttl, as received, or the longest time one of sigs, the
 // verified_sigs of the record, lets it be used if that is shorter: its
-// original TTL, and no longer than until it expires (RFC 4035 §5.3.3). The
-// original TTL is the 32 bits signed, whatever number was received.
+// original TTL, and no longer than until it expires (RFC 4035 §5.3.3).
 export function signed_ttl(v: Verifier, ttl: number, sigs: readonly RRSig[]): number {
     const now = Math.floor(v.now().getTime() / MILLISECONDS_PER_SECOND);
-    const usable = sigs.map((sig) => Math.min(sig.original_ttl >>> 0, sig.expire - now));
+    const usable = sigs.map((sig) => Math.min(sig.original_ttl, sig.expire - now));
     return Math.min(ttl, Math.max(0, ...usable));
 }

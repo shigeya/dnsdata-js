@@ -5,6 +5,7 @@
 //   usage(1) + selector(1) + matching_type(1) + certificate_association_data(variable)
 
 import { WireBuilder } from '../../wire/dns_wire_util';
+import { parse_uint } from '../../wire/uint';
 import { ResourceRecord, ResourceRecordHandler } from '../dns_zone';
 import { DNSZonePresentationFormatError } from '../../dns_exception';
 
@@ -20,9 +21,9 @@ export class DNSRR_TLSA extends ResourceRecordHandler {
         const m = value.match(/^(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/);
         if (!m) throw new DNSZonePresentationFormatError("TLSA: Presentation format error: " + value);
 
-        this.usage = parseInt(m[1]);
-        this.selector = parseInt(m[2]);
-        this.matching_type = parseInt(m[3]);
+        this.usage = parse_uint(m[1], 8, 'TLSA usage');
+        this.selector = parse_uint(m[2], 8, 'TLSA selector');
+        this.matching_type = parse_uint(m[3], 8, 'TLSA matching type');
         this.certificate_association_data = new Uint8Array(Buffer.from(m[4].replace(/\s+/g, ''), 'hex'));
     }
 
@@ -52,9 +53,9 @@ export class DNSRR_SMIMEA extends ResourceRecordHandler {
         const m = value.match(/^(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/);
         if (!m) throw new DNSZonePresentationFormatError("SMIMEA: Presentation format error: " + value);
 
-        this.usage = parseInt(m[1]);
-        this.selector = parseInt(m[2]);
-        this.matching_type = parseInt(m[3]);
+        this.usage = parse_uint(m[1], 8, 'SMIMEA usage');
+        this.selector = parse_uint(m[2], 8, 'SMIMEA selector');
+        this.matching_type = parse_uint(m[3], 8, 'SMIMEA matching type');
         this.certificate_association_data = new Uint8Array(Buffer.from(m[4].replace(/\s+/g, ''), 'hex'));
     }
 

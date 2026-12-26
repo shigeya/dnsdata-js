@@ -14,6 +14,7 @@
 
 import { WireBuilder } from '../../wire/dns_wire_util';
 import { domain_name2wire } from '../../wire/dns_wire';
+import { parse_uint } from '../../wire/uint';
 import { ResourceRecord, ResourceRecordHandler } from '../dns_zone';
 import { DNSZonePresentationFormatError } from '../../dns_exception';
 
@@ -90,7 +91,7 @@ function parseNAPTR(value: string): {
     if (!orderMatch) {
         throw new DNSZonePresentationFormatError("NAPTR: invalid format: " + value);
     }
-    const order = parseInt(orderMatch[1]);
+    const order = parse_uint(orderMatch[1], 16, 'NAPTR order');
     pos += orderMatch[0].length;
 
     // Parse preference (integer)
@@ -98,7 +99,7 @@ function parseNAPTR(value: string): {
     if (!prefMatch) {
         throw new DNSZonePresentationFormatError("NAPTR: invalid format: " + value);
     }
-    const preference = parseInt(prefMatch[1]);
+    const preference = parse_uint(prefMatch[1], 16, 'NAPTR preference');
     pos += prefMatch[0].length;
 
     // Parse three quoted strings: flags, services, regexp

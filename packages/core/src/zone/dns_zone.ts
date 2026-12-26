@@ -6,6 +6,7 @@ import { WireBuilder } from '../wire/dns_wire_util';
 import { domain_name2wire } from '../wire/dns_wire';
 import { canonical_name } from '../wire/canonical_name';
 import { is_fully_qualified } from '../wire/escape';
+import { read_uint, type UintBits } from '../wire/uint';
 import { rdata_to_string, format_generic_rdata } from '../wire/rdata_decoder';
 import { StringToRRType, StringToRRClass, RRTypeName, RRClassName } from '../types/dns_type_table';
 import { DNSZoneRDataFormatError } from '../dns_exception';
@@ -114,13 +115,22 @@ export abstract class ResourceRecordHandler {
     abstract clone(): ResourceRecordHandler;
 }
 
+// rdata_uint reads text as the number of the field named what. Throws
+// DNSZoneRDataFormatError when the field does not hold it (read_uint).
+function rdata_uint(text: string, bits: UintBits, what: string): number {
+    const n = read_uint(text, bits);
+    if (n === null) throw new DNSZoneRDataFormatError(`${what}: "${text}" is not a number of ${bits} bits`);
+    return n;
+}
+
 // Parse IPv4 address string to 4 bytes
 function parse_ipv4(addr: string): Uint8Array | null {
-    const m = addr.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
-    if (!m) return null;
-    const bytes = [parseInt(m[1]), parseInt(m[2]), parseInt(m[3]), parseInt(m[4])];
-    if (bytes.some(b => b < 0 || b > 255)) return null;
-    return new Uint8Array(bytes);
+    const bytes = addr.split('.').map((octet) => read_uint(octet, 8));
+    return bytes.length === 4 && is_all_numbers(bytes) ? Uint8Array.from(bytes) : null;
+}
+
+function is_all_numbers(ns: readonly (number | null)[]): ns is readonly number[] {
+    return !ns.includes(null);
 }
 
 // Parse IPv6 address string to 16 bytes
@@ -142,8 +152,8 @@ function parse_ipv6(addr: string): Uint8Array | null {
 
     const bytes = new Uint8Array(16);
     for (let i = 0; i < 8; i++) {
-        const v = parseInt(groups[i], 16);
-        if (isNaN(v) || v < 0 || v > 0xffff) return null;
+        const v = read_uint(groups[i], 16, 16);
+        if (v === null) return null;
         bytes[i * 2] = (v >> 8) & 0xff;
         bytes[i * 2 + 1] = v & 0xff;
     }
@@ -388,19 +398,17 @@ export class ResourceRecord {
     }
 
     private _wire_body_soa(builder: WireBuilder): void {
-        const m = this.value.match(/^(\S+)\s+(\S+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)/);
+        const m = this.value.match(/^(\S+)\s+(\S+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)(?:\s|$)/);
         if (!m) throw new DNSZoneRDataFormatError(`SOA: invalid presentation "${this.value}"`);
         const mname_wire = domain_name2wire(m[1]);
         const rname_wire = domain_name2wire(m[2]);
-        const rdlen = mname_wire.length + rname_wire.length + 4 * 5;
+        const numbers = ['serial', 'refresh', 'retry', 'expire', 'minimum']
+            .map((what, i) => rdata_uint(m[3 + i], 32, `SOA ${what}`));
+        const rdlen = mname_wire.length + rname_wire.length + 4 * numbers.length;
         builder.append_uint16(rdlen);
         builder.append_bytes(mname_wire);
         builder.append_bytes(rname_wire);
-        builder.append_uint32(parseInt(m[3])); // serial
-        builder.append_uint32(parseInt(m[4])); // refresh
-        builder.append_uint32(parseInt(m[5])); // retry
-        builder.append_uint32(parseInt(m[6])); // expire
-        builder.append_uint32(parseInt(m[7])); // minimum
+        for (const n of numbers) builder.append_uint32(n);
     }
 
     private _wire_body_aaaa(builder: WireBuilder): void {
@@ -415,7 +423,7 @@ export class ResourceRecord {
     private _wire_body_mx(builder: WireBuilder): void {
         const m = this.value.match(/^(\d+)\s+(\S+)/);
         if (!m) throw new DNSZoneRDataFormatError(`MX: invalid presentation "${this.value}"`);
-        const preference = parseInt(m[1]);
+        const preference = rdata_uint(m[1], 16, 'MX preference');
         const exchange_wire = domain_name2wire(m[2]);
         builder.append_uint16(2 + exchange_wire.length); // rdlength
         builder.append_uint16(preference);
@@ -448,9 +456,9 @@ export class ResourceRecord {
     private _wire_body_srv(builder: WireBuilder): void {
         const m = this.value.match(/^(\d+)\s+(\d+)\s+(\d+)\s+(\S+)/);
         if (!m) throw new DNSZoneRDataFormatError(`SRV: invalid presentation "${this.value}"`);
-        const priority = parseInt(m[1]);
-        const weight = parseInt(m[2]);
-        const port = parseInt(m[3]);
+        const priority = rdata_uint(m[1], 16, 'SRV priority');
+        const weight = rdata_uint(m[2], 16, 'SRV weight');
+        const port = rdata_uint(m[3], 16, 'SRV port');
         const target_wire = domain_name2wire(m[4]);
         builder.append_uint16(6 + target_wire.length); // rdlength
         builder.append_uint16(priority);
@@ -464,7 +472,7 @@ export class ResourceRecord {
     private _wire_body_caa(builder: WireBuilder): void {
         const m = this.value.match(/^(\d+)\s+(\S+)\s+(.*)$/);
         if (!m) throw new DNSZoneRDataFormatError(`CAA: invalid presentation "${this.value}"`);
-        const flags = parseInt(m[1]);
+        const flags = rdata_uint(m[1], 8, 'CAA flags');
         const tag = Buffer.from(m[2], 'ascii');
         const values = parse_txt_value(m[3]);
         if (values.length !== 1) {

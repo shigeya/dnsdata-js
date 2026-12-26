@@ -17,6 +17,7 @@
 //   d1 [m1 [s1.frac]] {N|S} d2 [m2 [s2.frac]] {E|W} alt["m"] [siz["m"] [hp["m"] [vp["m"]]]]
 
 import { WireBuilder } from '../../wire/dns_wire_util';
+import { parse_uint } from '../../wire/uint';
 import { ResourceRecord, ResourceRecordHandler } from '../dns_zone';
 import { DNSZonePresentationFormatError } from '../../dns_exception';
 
@@ -43,17 +44,17 @@ function parseCoordinate(tokens: string[], startIdx: number, posChar: string, ne
     let idx = startIdx;
     let degrees = 0, minutes = 0, seconds = 0;
 
-    degrees = parseInt(tokens[idx++]);
+    degrees = parse_uint(tokens[idx++], 16, 'LOC degrees');
 
     // Check if next token is a direction indicator
     if (idx < tokens.length && (tokens[idx] === posChar || tokens[idx] === negChar)) {
         // Only degrees provided
-    } else if (idx < tokens.length && !isNaN(parseInt(tokens[idx]))) {
-        minutes = parseInt(tokens[idx++]);
+    } else if (idx < tokens.length) {
+        minutes = parse_uint(tokens[idx++], 16, 'LOC minutes');
         if (idx < tokens.length && (tokens[idx] === posChar || tokens[idx] === negChar)) {
             // degrees + minutes
-        } else if (idx < tokens.length && !isNaN(parseFloat(tokens[idx]))) {
-            seconds = parseFloat(tokens[idx++]);
+        } else if (idx < tokens.length) {
+            seconds = parseDecimal(tokens[idx++], 'seconds');
         }
     }
 
@@ -74,19 +75,32 @@ function parseCoordinate(tokens: string[], startIdx: number, posChar: string, ne
 
     // Encode as offset from equator/prime meridian
     const wireValue = positive ? EQUATOR + totalMilliseconds : EQUATOR - totalMilliseconds;
-    return [wireValue, idx - startIdx];
+    return [inUint32(wireValue, 'coordinate'), idx - startIdx];
+}
+
+// inUint32 returns n, a value computed for the 32-bit field named what, or
+// throws when the field does not hold it.
+function inUint32(n: number, what: string): number {
+    if (n >= 0 && n < 2 ** 32) return n;
+    throw new DNSZonePresentationFormatError(`LOC: ${what} is out of range`);
+}
+
+// Parse a decimal number, all of s
+function parseDecimal(s: string, what: string): number {
+    if (!/^[+-]?(\d+\.?\d*|\.\d+)$/.test(s)) {
+        throw new DNSZonePresentationFormatError(`LOC: ${what} "${s}" is not a number`);
+    }
+    return Number(s);
 }
 
 // Parse altitude: number optionally followed by "m", in meters
 function parseAltitude(s: string): number {
-    const cleaned = s.endsWith('m') ? s.slice(0, -1) : s;
-    return parseFloat(cleaned);
+    return parseDecimal(s.endsWith('m') ? s.slice(0, -1) : s, 'altitude');
 }
 
 // Parse size/precision: number optionally followed by "m", in meters
 function parseSizePrec(s: string): number {
-    const cleaned = s.endsWith('m') ? s.slice(0, -1) : s;
-    return parseFloat(cleaned);
+    return parseDecimal(s.endsWith('m') ? s.slice(0, -1) : s, 'size or precision');
 }
 
 export class DNSRR_LOC extends ResourceRecordHandler {
@@ -117,7 +131,7 @@ export class DNSRR_LOC extends ResourceRecordHandler {
             throw new DNSZonePresentationFormatError("LOC: missing altitude");
         }
         const altMeters = parseAltitude(tokens[idx++]);
-        this.altitude = Math.round(altMeters * 100) + ALT_OFFSET;
+        this.altitude = inUint32(Math.round(altMeters * 100) + ALT_OFFSET, 'altitude');
 
         // RFC 1876 §3: Optional fields with defaults
         // Size default: 1m, horiz_pre default: 10000m, vert_pre default: 10m

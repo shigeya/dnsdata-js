@@ -8,6 +8,7 @@
 import { domain_name2wire } from '../wire/dns_wire';
 import { is_fully_qualified, split_labels } from '../wire/escape';
 import { WireBuilder } from '../wire/dns_wire_util';
+import { read_uint } from '../wire/uint';
 import { StringToRRType, StringToRRClass, RRTypeName } from '../types/dns_type_table';
 import {
     DNSZoneParseError,
@@ -16,7 +17,6 @@ import {
 } from '../dns_exception';
 
 const CLASS_IN = 1;
-const MAX_UINT32 = 0xFFFFFFFF;
 // A logical line may start with at most TTL and class, in either order.
 const MAX_TTL_CLASS_FIELDS = 2;
 
@@ -163,7 +163,7 @@ class StrictState {
             if (fields.length !== 2) {
                 throw new DNSZonePresentationFormatError('$TTL needs one value');
             }
-            const ttl = parse_uint32(fields[1]);
+            const ttl = read_uint(fields[1], 32);
             if (ttl === null) {
                 throw new DNSZonePresentationFormatError(`$TTL "${fields[1]}"`);
             }
@@ -214,7 +214,7 @@ class StrictState {
         let i = 0;
         for (; i < spans.length && i < MAX_TTL_CLASS_FIELDS; i++) {
             const tok = text.slice(spans[i][0], spans[i][1]);
-            const n = parse_uint32(tok);
+            const n = read_uint(tok, 32);
             if (n !== null) {
                 ttl = n;
                 has_ttl = true;
@@ -237,12 +237,6 @@ class StrictState {
         }
         return { label: owner, ttl, rrclass, type, value };
     }
-}
-
-function parse_uint32(tok: string): number | null {
-    if (!/^[0-9]+$/.test(tok)) return null;
-    const n = Number(tok);
-    return n <= MAX_UINT32 ? n : null;
 }
 
 function try_class(tok: string): number | null {
