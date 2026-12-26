@@ -47,11 +47,6 @@ const CASES: ReadonlyArray<readonly [string, string, string, number, boolean]> =
     ['signer in other case', 'www.Example.', 'EXAMPLE.', 2, true],
 ];
 
-// SIGNABLE_CASES leaves out the rows whose rebuilt owner is "*.", the
-// wildcard directly below the root, which create_digest_target does not
-// encode; signer_contains covers them below.
-const SIGNABLE_CASES = CASES.filter(([, owner, , labels]) => labels > 0 || owner === '.');
-
 // containment_zone holds one P-256 key at signer_name and one A record
 // at owner, signed with the given Labels field (the digest is the one
 // RFC 4035 §5.3.2 rebuilds from it, so the signature itself is sound).
@@ -68,7 +63,7 @@ function containment_zone(owner: string, signer_name: string, labels: number): {
 }
 
 describe('DNSSecZone.check_rrsig, signer containment', () => {
-    it.each(SIGNABLE_CASES)('%s: %s by %s, labels %d', (_name, owner, signer_name, labels, ok) => {
+    it.each(CASES)('%s: %s by %s, labels %d', (_name, owner, signer_name, labels, ok) => {
         const { zone, sig } = containment_zone(owner, signer_name, labels);
         expect(sig.labels).toBe(labels);
 

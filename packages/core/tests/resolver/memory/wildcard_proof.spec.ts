@@ -38,6 +38,12 @@ sub.wd A 192.0.2.6
 x.ent.wd A 192.0.2.7
 `;
 
+const ROOT_WILDCARD_TEXT = `. 86400 SOA ns.host. hostmaster.host. 1 1800 900 604800 86400
+. 86400 NS ns.host.
+ns.host. 86400 A 192.0.2.1
+*. 86400 A 192.0.2.99
+`;
+
 interface DenialKind {
     readonly name: string;
     readonly nsec3?: signer.NSEC3Options;
@@ -205,6 +211,14 @@ describe.each(MODES)('wildcard proof, cutDiscovery %s', (mode) => {
             const want = kind.optOut && !exists ? [Verdict.Insecure, undefined] : [verdict, source];
             expect([res.verdict, res.wildcard?.source]).toEqual(want);
         });
+
+        // The Labels field does not count a leading asterisk label
+        // (RFC 4034 §3.1.3), so the wildcard's own RRset is not a
+        // synthesised one.
+        it.each([['*.test.', 'A'], ['*.wc.test.', 'CNAME']])('validates the wildcard itself, %s %s', async (qname, qtype) => {
+            const res = await validate(w, w.auth, mode, qname, qtype);
+            expect([res.verdict, res.wildcard]).toEqual([Verdict.Secure, undefined]);
+        });
     });
 
     describe.each([NSEC_KIND, NSEC3_KIND])('$name, without opt-out', (kind) => {
@@ -256,6 +270,19 @@ describe.each(MODES)('wildcard proof, cutDiscovery %s', (mode) => {
                 const replayed = await validate(w, resolver, mode, owner, 'A');
                 expect([owner, replayed.verdict]).toEqual([owner, Verdict.Bogus]);
             }
+        });
+
+        // A wildcard just below the root of a private hierarchy, whose
+        // owner is "*.".
+        it.each([
+            ['foo.', '*.'], ['a.foo.', '*.'], ['*.', undefined], ['ns.host.', undefined],
+        ])('validates %s next to a wildcard below the root', async (qname, source) => {
+            const rootKSK = fixedKey('.', 'root-ksk', signer.FlagsKSK);
+            const root = signer.sign_zone(readZone(ROOT_WILDCARD_TEXT), '.', [rootKSK],
+                { inception, expiration, nsec3: kind.nsec3 });
+            const auth = new_authority(with_zone('.', root));
+            const res = await validate({ auth, tld: root, rootKSK }, auth, mode, qname, 'A');
+            expect([res.verdict, res.wildcard?.source]).toEqual([Verdict.Secure, source]);
         });
     });
 });

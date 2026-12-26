@@ -58,6 +58,19 @@ export function last_n_labels(name: string, n: number): string {
     return labels.slice(labels.length - n).join('.') + '.';
 }
 
+// rrsig_labels is the Labels field of an RRSIG made at owner itself (RFC
+// 4034 §3.1.3): its label count, without a leading asterisk label.
+export function rrsig_labels(owner: string): number {
+    const labels = label_count(owner);
+    return owner === '*' || owner.startsWith('*.') ? labels - 1 : labels;
+}
+
+// wildcard_at returns the wildcard name directly below ce: "*." for the
+// root.
+export function wildcard_at(ce: string): string {
+    return ce === '.' ? '*.' : '*.' + ce;
+}
+
 // signer_contains reports whether an RRSIG with the given Signer's Name
 // and Labels field may authenticate the RRset at name, judged from the
 // names alone: name is at or below the signer (RFC 4035 §5.3.1), labels

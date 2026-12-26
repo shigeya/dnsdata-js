@@ -5,7 +5,7 @@ import { DNSSecZone, KeyVerifyMode } from '../dnssec/dnssec_zone';
 import { DNSRR_NSEC3 } from '../dnssec/dnssec_rr';
 import { SigStatus } from '../dnssec/sigcheck';
 import { StringToRRType } from '../types/dns_type_table';
-import { label_count, last_n_labels } from '../dnssec/dnssec_util';
+import { last_n_labels, rrsig_labels, wildcard_at } from '../dnssec/dnssec_util';
 import { HopOutcome, WildcardInfo } from './result';
 import { is_strict_subdomain } from './leaf_negative';
 import {
@@ -47,12 +47,12 @@ export function proven_wildcard(z: DNSSecZone, zone_name: string, owner: string,
 
 // detect_wildcard reports whether the verified (qname, qtype) rrset of z
 // was produced by wildcard expansion, by comparing the labels field of
-// its RRSIGs with qname's label count (RFC 4034 §3.1.3, RFC 4035
-// §5.3.2). Only the RRSIGs that verify (by signer, when given) are used:
-// the labels field of any other is not authenticated.
+// its RRSIGs with the one of an RRSIG made at qname itself (rrsig_labels,
+// RFC 4035 §5.3.2). Only the RRSIGs that verify (by signer, when given)
+// are used: the labels field of any other is not authenticated.
 //
-// Of several, the largest labels field decides. One equal to qname's
-// label count signs the rrset at qname itself; otherwise a wildcard with
+// Of several, the largest labels field decides. One equal to that of
+// qname signs the rrset at qname itself; otherwise a wildcard with
 // more labels exists only below a name that rules out one with fewer.
 //
 // Returns null when no synthesis is detectable. Returns a
@@ -66,10 +66,10 @@ export function detect_wildcard(z: DNSSecZone, qname: string, qtype: number,
         .map((r) => r.rrsig.labels);
     if (verified.length === 0) return null;
     const labels = Math.max(...verified);
-    if (labels >= label_count(qname)) return null;
+    if (labels >= rrsig_labels(qname)) return null;
     const closest = last_n_labels(qname, labels);
     return {
-        source: '*.' + closest,
+        source: wildcard_at(closest),
         closestEncloser: closest,
         nextCloser: last_n_labels(qname, labels + 1),
     };

@@ -4,7 +4,7 @@
 import { DNSSecZone } from '../dnssec/dnssec_zone';
 import { DNSRR_NSEC3 } from '../dnssec/dnssec_rr';
 import { StringToRRType } from '../types/dns_type_table';
-import { equal_canonical_names, label_count } from '../dnssec/dnssec_util';
+import { equal_canonical_names, label_count, wildcard_at } from '../dnssec/dnssec_util';
 import { split_labels } from '../wire/escape';
 import {
     NsecCandidate,
@@ -158,11 +158,6 @@ function nsec3_matches(z: DNSSecZone, zone_name: string, c: Nsec3Candidate, name
         h = DNSRR_NSEC3.compute_hash(name, c.nsec3.hash_algorithm, c.nsec3.iterations, c.nsec3.salt);
     } catch { return false; }
     return bytes_equal(h, c.ownerHash) && verifies_in(z, zone_name, c.owner, TYPE_NSEC3);
-}
-
-// wildcard_at returns the wildcard name directly below ce.
-function wildcard_at(ce: string): string {
-    return ce === '.' ? '*.' : '*.' + ce;
 }
 
 // is_strict_subdomain reports whether name is below (not equal to)

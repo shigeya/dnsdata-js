@@ -6,14 +6,7 @@ import { StringToRRType, RRTypeName } from '../types/dns_type_table';
 import { ResourceRecord, ResourceRecordHandler } from '../zone/dns_zone';
 import { DNSZonePresentationFormatError } from '../dns_exception';
 import { DNSKey } from './dnskey';
-import { label_count } from './dnssec_util';
-
-// rrsig_labels is the RRSIG Labels field for owner (RFC 4034 §3.1.3),
-// as dnssec/signer computes it.
-function rrsig_labels(owner: string): number {
-    const labels = label_count(owner);
-    return owner === '*' || owner.startsWith('*.') ? labels - 1 : labels;
-}
+import { rrsig_labels } from './dnssec_util';
 
 export class RRSig extends ResourceRecordHandler {
     readonly type_covered: number;

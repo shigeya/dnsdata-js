@@ -10,7 +10,7 @@ import { Registry, default_registry } from '../zone/registry';
 import { GENERIC_RDATA_MARKER } from '../zone/generic';
 import { DNSZoneRDataFormatError } from '../dns_exception';
 import { DNSKey, RRSig, DNSRR_DS } from './dnssec_rr';
-import { equal_canonical_names, label_count, last_n_labels, signer_contains } from './dnssec_util';
+import { equal_canonical_names, label_count, last_n_labels, signer_contains, wildcard_at } from './dnssec_util';
 import { SigResult, SigStatus, as_error, rrset_verified, verify_with_any } from './sigcheck';
 // As of P8, RR handler registration is opt-in via registerAllHandlers()
 // (or the per-pkg register_dnssec_handlers / register_legacy_handlers
@@ -198,7 +198,7 @@ export class DNSSecZone extends Zone {
         const wildcard_synthesis = rrsig.labels < expected_labels;
         let header: Uint8Array;
         if (wildcard_synthesis) {
-            const wildcard_owner = '*.' + last_n_labels(name, rrsig.labels);
+            const wildcard_owner = wildcard_at(last_n_labels(name, rrsig.labels));
             header = wire_header_for_owner(wildcard_owner, rrset[0].type, rrset[0].rrclass);
         } else {
             const header_builder = new WireBuilder();
