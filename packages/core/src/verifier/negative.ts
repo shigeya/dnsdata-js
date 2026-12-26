@@ -5,8 +5,10 @@ import { DNSSecZone, KeyVerifyMode } from '../dnssec/dnssec_zone';
 import { DNSRR_NSEC, DNSRR_NSEC3, owner_hash_from_name } from '../dnssec/dnssec_rr';
 import { StringToRRType } from '../types/dns_type_table';
 import { equal_canonical_names, label_count } from '../dnssec/dnssec_util';
-import { is_strict_subdomain } from './leaf_negative';
+import { closest_encloser_proof_nsec3, is_strict_subdomain } from './leaf_negative';
 import { ReasonCode } from './reason';
+import { HopOutcome } from './result';
+import { Verdict } from './verdict';
 
 const TYPE_NS    = StringToRRType('NS');
 const TYPE_SOA   = StringToRRType('SOA');
@@ -14,6 +16,9 @@ const TYPE_DNAME = StringToRRType('DNAME');
 const TYPE_DS    = StringToRRType('DS');
 const TYPE_NSEC  = StringToRRType('NSEC');
 const TYPE_NSEC3 = StringToRRType('NSEC3');
+
+// The largest NSEC3 Flags value defined: Opt-Out alone.
+const MAX_NSEC3_FLAGS = 1;
 
 // nsec_candidates pairs each NSEC handler in z with its owner name so
 // canonical comparisons stay as plain string ops.
@@ -37,7 +42,7 @@ export function nsec_candidates(z: DNSSecZone): NsecCandidate[] {
 // nsec3_candidates pairs each NSEC3 handler in z with its owner name
 // and pre-decoded owner-hash bytes. Records whose owner cannot be
 // base32hex-decoded are silently skipped (they cannot participate in
-// proofs anyway).
+// proofs anyway), and so are those with an unknown flag (RFC 5155 §8.2).
 export interface Nsec3Candidate {
     owner:     string;
     ownerHash: Uint8Array;
@@ -49,13 +54,49 @@ export function nsec3_candidates(z: DNSSecZone): Nsec3Candidate[] {
     for (const rr of z.all_records()) {
         if (rr.type !== TYPE_NSEC3) continue;
         const h = z.handler(rr);
-        if (!(h instanceof DNSRR_NSEC3)) continue;
+        if (!(h instanceof DNSRR_NSEC3) || h.flags > MAX_NSEC3_FLAGS) continue;
         let hash: Uint8Array;
         try { hash = owner_hash_from_name(rr.label); }
         catch { continue; }
         out.push({ owner: rr.label, ownerHash: hash, nsec3: h });
     }
     return out;
+}
+
+// OptOutSpan is an Opt-Out NSEC3 covering the next closer name of a
+// proof. An unsigned delegation may be there, so what the proof is for is
+// not Secure (RFC 5155 §6, §9.2).
+export interface OptOutSpan {
+    readonly owner:      string; // the NSEC3
+    readonly nextCloser: string; // the name it covers
+}
+
+// Denial is a proven denial: the human-readable reason and, when the
+// proof rests on an Opt-Out NSEC3, its span. The denial is then Insecure,
+// not Secure.
+export interface Denial {
+    readonly reason: string;
+    readonly span?:  OptOutSpan;
+}
+
+// opt_out_span returns the span c, known to cover H(next_closer), stands
+// for when it has the Opt-Out flag.
+export function opt_out_span(c: Nsec3Candidate, next_closer: string): OptOutSpan | undefined {
+    return c.nsec3.has_opt_out() ? { owner: c.owner, nextCloser: next_closer } : undefined;
+}
+
+function opt_out_reason(s: OptOutSpan): string {
+    return `NSEC3 at ${s.owner} opt-out covers hash of ${s.nextCloser}`;
+}
+
+// opt_out_outcome is the Insecure hop outcome for a name in s.
+export function opt_out_outcome(s: OptOutSpan): HopOutcome {
+    return {
+        verdict: Verdict.Insecure,
+        insecureAt: s.nextCloser,
+        insecureReason: opt_out_reason(s),
+        reasonCode: ReasonCode.OptOut,
+    };
 }
 
 // TypeBitmap is the type list of an NSEC or NSEC3 record.
@@ -142,8 +183,10 @@ export function prove_no_ds_with_nsec(parent: DNSSecZone, parentName: string, ch
 // prove_no_ds_with_nsec3 searches the parent for either:
 //   - A matching NSEC3 whose owner-hash equals H(childName) and whose
 //     bitmap has the no-DS shape; or
-//   - A covering NSEC3 whose range covers H(childName) AND has the
-//     opt-out flag set (RFC 5155 §6).
+//   - A closest encloser proof for childName in which the NSEC3 covering
+//     the next closer name has the opt-out flag set (RFC 5155 §8.6,
+//     §8.9). An NSEC3 that covers H(childName) is no proof by itself:
+//     childName may be below a signed delegation.
 // Matching denial is tried first so the cheap case wins.
 export function prove_no_ds_with_nsec3(parent: DNSSecZone, parentName: string, childName: string): string | null {
     const cands = nsec3_candidates(parent);
@@ -168,21 +211,12 @@ function nsec3_matching_no_ds(parent: DNSSecZone, parentName: string, cands: Nse
     return null;
 }
 
-// nsec3_opt_out_no_ds: a covering NSEC3 with the Opt-Out flag, verified
-// under the parent's keys (RFC 5155 §6).
+// nsec3_opt_out_no_ds: a closest encloser proof whose next closer name is
+// in an Opt-Out span, verified under the parent's keys (RFC 5155 §8.9).
 function nsec3_opt_out_no_ds(parent: DNSSecZone, parentName: string, cands: Nsec3Candidate[],
                              childName: string): string | null {
-    for (const c of cands) {
-        if (!c.nsec3.has_opt_out()) continue;
-        let target: Uint8Array;
-        try {
-            target = DNSRR_NSEC3.compute_hash(childName, c.nsec3.hash_algorithm, c.nsec3.iterations, c.nsec3.salt);
-        } catch { continue; }
-        if (!c.nsec3.covers_hash(c.ownerHash, target)) continue;
-        if (!verifies_in(parent, parentName, c.owner, TYPE_NSEC3)) continue;
-        return `NSEC3 at ${c.owner} opt-out covers hash of ${childName}`;
-    }
-    return null;
+    const span = closest_encloser_proof_nsec3(parent, parentName, cands, childName)?.span;
+    return span ? opt_out_reason(span) : null;
 }
 
 // prove_no_ds attempts to prove from parent, the zone named parentName,

@@ -33,12 +33,12 @@ export function try_cname(v: Verifier, currentZone: DNSSecZone, currentName: str
         return bogus_outcome(qname, 'CNAME target is empty', ReasonCode.AliasTargetInvalid);
     }
     const check = check_rrset(v, currentZone, currentName, qname, TYPE_CNAME, KeyVerifyMode.None, result);
-    add_zone_sigs(v, result, currentName, check.sigs);
     if (!check.ok) {
+        add_zone_sigs(v, result, currentName, check.sigs);
         return bogus_outcome(currentName, `RRSIG over ${qname}/CNAME did not verify`, check.code);
     }
-    const wc = proven_wildcard(currentZone, currentName, qname, TYPE_CNAME);
-    if (wc.bogus) return wc.bogus;
+    const wc = proven_wildcard(v, currentZone, currentName, qname, TYPE_CNAME, check.sigs, result);
+    if (wc.failed) return wc.failed;
     return alias_hop('cname', qname, target, currentName, min_ttl(rrset), wc.wildcard);
 }
 
@@ -72,12 +72,12 @@ export function try_dname(v: Verifier, currentZone: DNSSecZone, currentName: str
             return bogus_outcome(anc, 'DNAME target is empty', ReasonCode.AliasTargetInvalid);
         }
         const check = check_rrset(v, currentZone, currentName, anc, TYPE_DNAME, KeyVerifyMode.None, result);
-        add_zone_sigs(v, result, currentName, check.sigs);
         if (!check.ok) {
+            add_zone_sigs(v, result, currentName, check.sigs);
             return bogus_outcome(currentName, `RRSIG over ${anc}/DNAME did not verify`, check.code);
         }
-        const wc = proven_wildcard(currentZone, currentName, anc, TYPE_DNAME);
-        if (wc.bogus) return wc.bogus;
+        const wc = proven_wildcard(v, currentZone, currentName, anc, TYPE_DNAME, check.sigs, result);
+        if (wc.failed) return wc.failed;
         const synth = synthesise_dname_target(qname, anc, target);
         if (synth === '') {
             return bogus_outcome(anc, `DNAME at ${anc} could not synthesise target for ${qname}`,

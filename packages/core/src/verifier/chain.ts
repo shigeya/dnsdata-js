@@ -32,7 +32,7 @@ import {
     qtype_mnemonic,
 } from './verifier';
 import { try_cname, try_dname } from './alias';
-import { no_ds_proof } from './negative';
+import { type Denial, no_ds_proof, opt_out_outcome } from './negative';
 import { ancestors_of, prove_no_data, prove_nx_domain } from './leaf_negative';
 import { proven_wildcard } from './wildcard';
 import { build_answer } from './answer';
@@ -389,19 +389,19 @@ async function resolve_leaf(v: Verifier, currentZone: DNSSecZone, currentName: s
     }
     if (added > 0) {
         const check = check_rrset(v, currentZone, currentName, qname, qtype, KeyVerifyMode.None, result);
-        add_zone_sigs(v, result, currentName, check.sigs);
         if (!check.ok) {
+            add_zone_sigs(v, result, currentName, check.sigs);
             return bogus_outcome(currentName,
                 `RRSIG over ${qname}/${qtype_mnemonic(qtype)} did not verify under ${currentName}`, check.code);
         }
-        const answer = build_answer(currentZone, currentName, qname, qtype);
         // Verified. RFC 4035 §5.3.2: if the covering RRSIG's Labels
         // field indicates wildcard synthesis, §5.3.4 also requires
         // a proof that the next-closer name does not exist —
         // otherwise the wildcard rrset could be replayed at a name
         // that actually has its own rrset.
-        const wc = proven_wildcard(currentZone, currentName, qname, qtype);
-        if (wc.bogus) return wc.bogus;
+        const wc = proven_wildcard(v, currentZone, currentName, qname, qtype, check.sigs, result);
+        if (wc.failed) return wc.failed;
+        const answer = build_answer(currentZone, currentName, qname, qtype);
         if (wc.wildcard) return { verdict: Verdict.Secure, wildcard: wc.wildcard, answer };
         return { verdict: Verdict.Secure, answer };
     }
@@ -426,16 +426,18 @@ async function resolve_leaf(v: Verifier, currentZone: DNSSecZone, currentName: s
 
     // No alias — fall back to negative-existence proofs.
     const noData = prove_no_data(currentZone, currentName, qname, qtype);
-    if (noData) {
-        return { verdict: Verdict.SecureNoData, negativeReason: noData,
-                 negativeSoa: negative_soa(currentZone, currentName) };
-    }
+    if (noData) return denial_outcome(Verdict.SecureNoData, noData, currentZone, currentName);
     const nxDomain = prove_nx_domain(currentZone, currentName, qname);
-    if (nxDomain) {
-        return { verdict: Verdict.SecureNXDomain, negativeReason: nxDomain,
-                 negativeSoa: negative_soa(currentZone, currentName) };
-    }
+    if (nxDomain) return denial_outcome(Verdict.SecureNXDomain, nxDomain, currentZone, currentName);
     return { verdict: Verdict.Indeterminate };
+}
+
+// denial_outcome is the outcome of a hop that ends in denial, proven in
+// zone: verdict, or Insecure when the proof rests on an Opt-Out span
+// (RFC 5155 §9.2).
+function denial_outcome(verdict: Verdict, denial: Denial, zone: DNSSecZone, zoneName: string): HopOutcome {
+    if (denial.span) return opt_out_outcome(denial.span);
+    return { verdict, negativeReason: denial.reason, negativeSoa: negative_soa(zone, zoneName) };
 }
 
 // Issues one resolver Query and appends every returned record to

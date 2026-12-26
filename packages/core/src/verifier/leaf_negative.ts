@@ -7,8 +7,10 @@ import { StringToRRType } from '../types/dns_type_table';
 import { equal_canonical_names, label_count, wildcard_at } from '../dnssec/dnssec_util';
 import { split_labels } from '../wire/escape';
 import {
+    Denial,
     NsecCandidate,
     Nsec3Candidate,
+    OptOutSpan,
     nsec_candidates,
     nsec3_candidates,
     bytes_equal,
@@ -16,6 +18,7 @@ import {
     nsec_covers,
     nsec_denies_type,
     nsec3_denies_type,
+    opt_out_span,
     verifies_in,
 } from './negative';
 import { qtype_mnemonic, normalize_qname } from './verifier';
@@ -54,11 +57,11 @@ export function prove_no_data_with_nsec(z: DNSSecZone, zone_name: string, qname:
 // empty non-terminal has its own NSEC3, so this covers it too) and
 // wildcard NODATA (RFC 5155 §8.7: closest-encloser proof plus an NSEC3
 // matching *.<ce> without qtype).
-export function prove_no_data_with_nsec3(z: DNSSecZone, zone_name: string, qname: string, qtype: number): string | null {
+export function prove_no_data_with_nsec3(z: DNSSecZone, zone_name: string, qname: string, qtype: number): Denial | null {
     const cands = nsec3_candidates(z);
     for (const c of cands) {
         if (!nsec3_matches(z, zone_name, c, qname) || !nsec3_denies_type(c, zone_name, qname, qtype)) continue;
-        return `NSEC3 at ${c.owner} asserts qname exists without ${qtype_mnemonic(qtype)}`;
+        return { reason: `NSEC3 at ${c.owner} asserts qname exists without ${qtype_mnemonic(qtype)}` };
     }
 
     const proof = closest_encloser_proof_nsec3(z, zone_name, cands, qname);
@@ -66,7 +69,10 @@ export function prove_no_data_with_nsec3(z: DNSSecZone, zone_name: string, qname
     const wildcard = wildcard_at(proof.ce);
     for (const c of cands) {
         if (!nsec3_matches(z, zone_name, c, wildcard) || !nsec3_denies_type(c, zone_name, wildcard, qtype)) continue;
-        return `${describe_ce_proof(proof)}; NSEC3 at ${c.owner} asserts wildcard ${wildcard} exists without ${qtype_mnemonic(qtype)}`;
+        return {
+            reason: `${describe_ce_proof(proof)}; NSEC3 at ${c.owner} asserts wildcard ${wildcard} exists without ${qtype_mnemonic(qtype)}`,
+            span: proof.span,
+        };
     }
     return null;
 }
@@ -99,16 +105,16 @@ export function prove_nx_domain_with_nsec(z: DNSSecZone, zone_name: string, qnam
 // prove_nx_domain_with_nsec3 implements the three-NSEC3 closest-
 // encloser proof of RFC 5155 §8.4: closest-encloser match, next-closer
 // cover, and wildcard cover.
-export function prove_nx_domain_with_nsec3(z: DNSSecZone, zone_name: string, qname: string): string | null {
+export function prove_nx_domain_with_nsec3(z: DNSSecZone, zone_name: string, qname: string): Denial | null {
     const cands = nsec3_candidates(z);
     const proof = closest_encloser_proof_nsec3(z, zone_name, cands, qname);
     if (!proof) return null;
 
     // wildcard: "*." + ce, must be covered by some NSEC3.
     const wildcard = wildcard_at(proof.ce);
-    const wcOwner = find_covering_nsec3(z, zone_name, cands, wildcard);
-    if (wcOwner === '') return null;
-    return `${describe_ce_proof(proof)}; ${wcOwner} covers wildcard ${wildcard}`;
+    const denial = find_covering_nsec3(z, zone_name, cands, wildcard);
+    if (!denial) return null;
+    return { reason: `${describe_ce_proof(proof)}; ${denial.owner} covers wildcard ${wildcard}`, span: proof.span };
 }
 
 // find_nsec returns the first candidate that satisfies pred and whose
@@ -128,6 +134,7 @@ interface Nsec3CEProof {
     ceOwner: string;  // the NSEC3 matching it
     nc: string;       // next closer name
     ncOwner: string;  // the NSEC3 covering it
+    span?: OptOutSpan; // set when that NSEC3 has the Opt-Out flag
 }
 
 function describe_ce_proof(p: Nsec3CEProof): string {
@@ -140,17 +147,17 @@ function describe_ce_proof(p: Nsec3CEProof): string {
 // non-existence case), when the closest encloser is a delegation point or
 // a DNAME owner (denies_below), or when either half of the proof is
 // missing.
-function closest_encloser_proof_nsec3(z: DNSSecZone, zone_name: string, cands: Nsec3Candidate[],
-                                      qname: string): Nsec3CEProof | null {
+export function closest_encloser_proof_nsec3(z: DNSSecZone, zone_name: string, cands: Nsec3Candidate[],
+                                             qname: string): Nsec3CEProof | null {
     for (const a of ancestors_of(qname)) {
         const match = cands.find(c => nsec3_matches(z, zone_name, c, a));
         if (!match) continue;
         if (equal_canonical_names(a, qname) || !denies_below(match.nsec3, zone_name, a)) return null;
         const nc = next_closer_name(qname, a);
         if (nc === '') return null;
-        const ncOwner = find_covering_nsec3(z, zone_name, cands, nc);
-        if (ncOwner === '') return null;
-        return { ce: a, ceOwner: match.owner, nc, ncOwner };
+        const cover = find_covering_nsec3(z, zone_name, cands, nc);
+        if (!cover) return null;
+        return { ce: a, ceOwner: match.owner, nc, ncOwner: cover.owner, span: opt_out_span(cover, nc) };
     }
     return null;
 }
@@ -173,10 +180,13 @@ export function is_strict_subdomain(name: string, parent: string): boolean {
     return equal_canonical_names(longest_common_ancestor(name, parent), parent);
 }
 
-// find_covering_nsec3 returns the owner of the first NSEC3 in cands whose
-// range covers H(target) and that verifies under the keys of z, the zone
-// named zone_name; "" when there is none.
-export function find_covering_nsec3(z: DNSSecZone, zone_name: string, cands: Nsec3Candidate[], target: string): string {
+// find_covering_nsec3 returns the NSEC3 in cands that has a range covering
+// H(target) and verifies under the keys of z, the zone named zone_name, or
+// null. One without the Opt-Out flag, which proves target absent, goes
+// before one with it.
+export function find_covering_nsec3(z: DNSSecZone, zone_name: string, cands: Nsec3Candidate[],
+                                    target: string): Nsec3Candidate | null {
+    let opt_out: Nsec3Candidate | null = null;
     for (const c of cands) {
         let h: Uint8Array;
         try {
@@ -184,9 +194,10 @@ export function find_covering_nsec3(z: DNSSecZone, zone_name: string, cands: Nse
         } catch { continue; }
         if (!c.nsec3.covers_hash(c.ownerHash, h)) continue;
         if (!verifies_in(z, zone_name, c.owner, TYPE_NSEC3)) continue;
-        return c.owner;
+        if (!c.nsec3.has_opt_out()) return c;
+        opt_out ??= c;
     }
-    return '';
+    return opt_out;
 }
 
 // closest_encloser_nsec returns the longest name that is a suffix of
@@ -258,9 +269,9 @@ export function canon_labels_trim(name: string): string[] {
 // non-terminal, or wildcard NODATA (RFC 4035 §3.1.3.4, RFC 5155 §8.7).
 // Every record used must verify under the keys of z, the zone named
 // zone_name, by an RRSIG whose signer is zone_name (verifies_in).
-export function prove_no_data(z: DNSSecZone, zone_name: string, qname: string, qtype: number): string | null {
+export function prove_no_data(z: DNSSecZone, zone_name: string, qname: string, qtype: number): Denial | null {
     const nsec = prove_no_data_with_nsec(z, zone_name, qname, qtype);
-    if (nsec) return nsec;
+    if (nsec) return { reason: nsec };
     return prove_no_data_with_nsec3(z, zone_name, qname, qtype);
 }
 
@@ -270,8 +281,8 @@ export function prove_no_data(z: DNSSecZone, zone_name: string, qname: string, q
 // non-existence component — otherwise a zone with a wildcard could
 // lie about NXDOMAIN by suppressing the wildcard answer. The records must
 // verify as in prove_no_data.
-export function prove_nx_domain(z: DNSSecZone, zone_name: string, qname: string): string | null {
+export function prove_nx_domain(z: DNSSecZone, zone_name: string, qname: string): Denial | null {
     const nsec = prove_nx_domain_with_nsec(z, zone_name, qname);
-    if (nsec) return nsec;
+    if (nsec) return { reason: nsec };
     return prove_nx_domain_with_nsec3(z, zone_name, qname);
 }
