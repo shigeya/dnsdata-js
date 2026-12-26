@@ -76,8 +76,9 @@ const LARGEST: ReadonlyArray<readonly [string, readonly string[]]> = [
 ];
 
 // rewordings are other texts for value: with more behind it, and with
-// numbers that a field cannot hold. A record sent with one of them can
-// still encode to the RDATA that was signed.
+// numbers that a field cannot hold. A record sent with more behind its value
+// can still encode to the RDATA that was signed; one with such a number does
+// not encode.
 function rewordings(value: string): string[] {
     return [
         ...TAILS.map((tail) => value + tail),

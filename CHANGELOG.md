@@ -46,12 +46,14 @@ a minor release.
   bits of the field when the signature was checked, and used as it was
   written otherwise. This held for every number of a record, the RRSIG dates
   included, so an expired signature could be made to look current, existing
-  data could be denied, and a signed zone could be Insecure. The target of an
-  alias and the value of an answer could include text behind the signed data.
-  The DoH, DoT and authoritative resolvers of this library read records off
-  the wire and are not affected. Affects v0.4.0 through v0.20.0.
+  data could be denied, and (from v0.15.0) a signed zone could be Insecure.
+  The target of an alias and the value of an answer could include text behind
+  the signed data. The DoH, DoT and authoritative resolvers of this library
+  read records off the wire and are not affected. Affects v0.4.0 through
+  v0.20.0.
 - The TTL reported with a Secure answer could be longer than the signed one,
-  with every resolver (dnsdata-go UF-023, RFC 4035 §5.3.3).
+  with every resolver (dnsdata-go UF-023, RFC 4035 §5.3.3). Affects v0.7.0,
+  the first with `Result.answer`, through v0.20.0.
 - `DNSSecZone.check_rrsig`, `verify_rrsig`, `check_rrset` and `verify_rrset`
   reject (`SigStatus.Invalid`, no error) an RRSIG when the RRset's name is
   not at or below its signer, when its Labels field is above the name's label
@@ -76,8 +78,9 @@ a minor release.
   §4.2).
 - A query of type CNAME, NSEC or RRSIG does not follow a CNAME (RFC 1034
   §3.6.2, RFC 4035 §2.5): the verdict is that of the name itself, and
-  Indeterminate when the answer holds neither the record nor a proof. It was
-  that of the CNAME's target.
+  Indeterminate when the answer holds neither the record nor a proof that it
+  does not exist. The verifier followed a CNAME there, but only when the
+  answer lacked the record.
 - In a zone with NSEC, a name whose wildcard is an empty non-terminal is
   SecureNoData; it was SecureNXDomain (RFC 4592 §2.2.2). The `memory`
   resolver answers such a name with NODATA; it answered NXDOMAIN.
@@ -104,9 +107,11 @@ a minor release.
 - A number in the text of a record that is too large for its field, has a
   sign or is followed by other characters is an error when the record is
   parsed or encoded, and so is an RRSIG date before 1970 or after 2106 or one
-  that does not exist. A name with a character above U+00FF, which stands for
-  no octet, is an error when it is encoded (`DNSWireError`); the character was
-  cut to its low 8 bits.
+  that does not exist. In a LOC record the altitude, the seconds, the size
+  and the precisions may have a sign and a fraction; a coordinate or an
+  altitude that its field cannot hold is an error. A name with a character
+  above U+00FF, which stands for no octet, is an error when it is encoded
+  (`DNSWireError`); the character was cut to its low 8 bits.
 - `ResourceRecord` throws a `DNSZonePresentationFormatError` for a TTL that
   is not an integer from 0 to 2^32-1, or a class or type, given as a number,
   that is not one from 0 to 65535. The signature was checked over the low
@@ -114,16 +119,16 @@ a minor release.
   given.
 - An RRset with records of more than one class does not verify, and
   `sign_zone` throws a `SignerError` for one.
-- Only the RRSIGs by the zone the verifier walked to are checked; for a DS
-  that is the parent zone. An RRSIG by another signer is no longer listed in
-  `Result.chain`, and an RRset with no RRSIG by its zone has the reason code
-  `no-rrsig` (it was `no-matching-key`); the error class,
-  `VerifierSigInvalidError`, is the same.
+- Only the RRSIGs by the zone the verifier walked to are checked; for the DS
+  of a delegation on the way that is the parent zone. An RRSIG by another
+  signer is no longer listed in `Result.chain`, and an RRset with no RRSIG by
+  its zone has the reason code `no-rrsig` (it was `no-matching-key`); the
+  error class, `VerifierSigInvalidError`, is the same.
 
 ### Fixed
 
-- An answer whose owner names have upper-case letters, in a zone or in one
-  RRset spelled in different ways, validates; it could be Bogus.
+- An answer that writes owner names with upper-case letters validates; it
+  could be Bogus. The records of one RRset may even differ in it.
 - A query for a wildcard's own name, such as `*.example.test.`, validates; it
   was Bogus with `wildcard-proof-missing` (RFC 4034 §3.1.3).
 - A wildcard just below the root can be signed and its answers validate;

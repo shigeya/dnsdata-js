@@ -20,12 +20,14 @@ const ROOT_WIRE = new Uint8Array([0]);
 
 // canonical_name returns the canonical spelling of name: fully qualified,
 // ASCII letters in lower case, and each octet written as it is or as the
-// escape a name read off the wire gets (RFC 1035 §5.1). "" is the root.
+// escape a name read off the wire gets (RFC 1035 §5.1). "" is the root. An
+// empty label at the start is left out, as domain_name2wire does:
+// ".example.com." is "example.com.".
 //
-// A name with no wire form (a malformed escape, an empty label, a label
-// or a name that is too long, a character that is no octet) is returned
-// with its ASCII letters in lower case and a final dot. It equals no
-// well-formed name.
+// A name with no wire form (a malformed escape, an empty label after the
+// first, a label or a name that is too long, a character that is no octet)
+// is returned with its ASCII letters in lower case and a final dot. It
+// equals no well-formed name.
 export function canonical_name(name: string): string {
     if (name === ROOT || name === '') return ROOT;
     if (name.length <= MAX_PLAIN_LENGTH && PLAIN_NAME.test(name)) return name;

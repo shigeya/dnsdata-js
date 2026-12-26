@@ -67,6 +67,8 @@ const HONEST: ReadonlyArray<readonly [string, string, string, string, string, st
     ['child.test.', 'A', SECURE, SECURE, SECURE],
     ['child.test.', 'NS', SECURE, SECURE, SECURE],
     ['child.test.', 'MX', NODATA, NODATA, NODATA],
+    // Known limit: the label walk has gone on into the child when it asks
+    // for the DS as the answer, and finds it signed by the parent.
     ['child.test.', 'DS', DS_AT_CHILD, DS_AT_CHILD, DS_AT_CHILD, SECURE],
     ['www.child.test.', 'A', SECURE, SECURE, SECURE],
     ['www.child.test.', 'MX', NODATA, NODATA, NODATA],

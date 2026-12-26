@@ -88,7 +88,7 @@ export class DNSSecZone extends Zone {
 
     // handler returns rr's handler from the zone's registry, or null when
     // there is none or the value of rr does not parse: such a record is
-    // looked over like one of a type without a handler, and an RRset that
+    // skipped like one of a type without a handler, and an RRset that
     // holds one does not encode, so it does not verify.
     handler(rr: ResourceRecord): ResourceRecordHandler | null {
         try {
