@@ -13,12 +13,21 @@ export enum Verdict {
     // SecureNoData: the chain reached a signed zone, the qname exists,
     // and the zone produced a valid NSEC/NSEC3 proof that no rrset of
     // the requested qtype is present (RFC 4035 §5.4 / RFC 5155 §8.5).
+    // The types 128 to 255, such as * (255), are in no type bitmap: a
+    // query for one is Indeterminate at a name that has records (RFC 6840
+    // §4.2).
     SecureNoData    = 'secure-nodata',
     // SecureNXDomain: the chain reached a signed zone, the qname does
     // not exist, and the zone produced a valid NSEC/NSEC3 proof of
     // non-existence including wildcard non-existence (RFC 4035 §5.4 /
     // RFC 5155 §8.4).
     SecureNXDomain  = 'secure-nxdomain',
+    // Insecure: the chain reached a zone that is provably unsigned
+    // (NSEC/NSEC3 proof of no-DS from the parent) or whose DS RRset holds
+    // no usable DS, so no DNSSEC assertion is made. It is also the verdict
+    // when a denial, or the proof of a wildcard answer, leaves open
+    // whether there is such a zone: its next closer name is covered by an
+    // NSEC3 with the Opt-Out flag (ReasonCode.OptOut, RFC 5155 §9.2).
     Insecure        = 'insecure',
     Bogus           = 'bogus',
 }

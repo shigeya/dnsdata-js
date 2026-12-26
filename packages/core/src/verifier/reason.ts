@@ -30,7 +30,8 @@ export enum ReasonCode {
     // Insecure delegation inferred from an NSEC3 with the Opt-Out flag
     // covering the next closer name of a closest encloser proof (RFC 5155
     // §6, §9.2): no signed delegation there, the DS is not proven absent
-    // (dnsdata-go UF-019) → VerifierNoDSError.
+    // (dnsdata-go UF-019). Also a denial or a wildcard answer whose next
+    // closer name such an NSEC3 covers → VerifierNoDSError.
     OptOut = 'opt-out',
     // Insecure delegation whose DS RRset holds no DS of an implemented
     // algorithm and digest type (RFC 4035 §5.2, RFC 6840 §5.2; dnsdata-go

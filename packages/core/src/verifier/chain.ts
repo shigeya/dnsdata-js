@@ -237,9 +237,10 @@ async function zone_names(v: Verifier, qname: string, qtype: number, result: Res
 // lookups the label walk makes at the names below the signer's zone down
 // to qname: each of them, from the top down, gets the same no-DS test
 // (RFC 4035 §5.4, RFC 5155 §8.9, §9.2), against the denial records the
-// answer carried into zone. A name covered by an Opt-Out NSEC3, or shown
-// to be a delegation without DS, makes the hop Insecure there, as the
-// label walk would; otherwise it returns null.
+// answer carried into zone. A name shown to be a delegation without DS, or
+// with a closest encloser proof whose NSEC3 covering the next closer name
+// has the Opt-Out flag, makes the hop Insecure there, as the label walk
+// would; otherwise it returns null.
 function insecure_below(zone: DNSSecZone, zoneName: string, qname: string): HopOutcome | null {
     let below = zoneName === '.';
     for (const name of descendant_zones(qname)) {
@@ -376,8 +377,9 @@ function no_ds_descent(parentZone: DNSSecZone, parentName: string, childName: st
     // denial records for the DNAME owner say nothing about it
     // (RFC 6840 §4.1). Leaf resolution follows the DNAME.
     if (below_dname(parentZone, childName)) return { status: 'no-cut' };
-    // RFC 4035 §5.4 / RFC 5155 §8.9: a valid proof that no DS exists
-    // classifies this delegation as Insecure.
+    // RFC 4035 §5.4 / RFC 5155 §8.9: a valid proof that no DS exists, or
+    // that childName is in an Opt-Out span, classifies this delegation as
+    // Insecure.
     const proof = no_ds_proof(parentZone, parentName, childName);
     return proof ? { status: 'insecure', reason: proof.reason, code: proof.code } : { status: 'no-cut' };
 }
@@ -408,11 +410,13 @@ async function resolve_leaf(v: Verifier, currentZone: DNSSecZone, currentName: s
             return bogus_outcome(currentName,
                 `RRSIG over ${qname}/${qtype_mnemonic(qtype)} did not verify under ${currentName}`, check.code);
         }
-        // Verified. RFC 4035 §5.3.2: if the covering RRSIG's Labels
-        // field indicates wildcard synthesis, §5.3.4 also requires
-        // a proof that the next-closer name does not exist —
-        // otherwise the wildcard rrset could be replayed at a name
-        // that actually has its own rrset.
+        // Verified. RFC 4035 §5.3.2: if the Labels field of the RRSIG
+        // that verifies is fewer than qname's label count, not
+        // counting a leading asterisk label, the rrset was
+        // synthesised from a wildcard, and §5.3.4 also requires a
+        // proof that the next-closer name does not exist — otherwise
+        // the wildcard rrset could be replayed at a name that
+        // actually has its own rrset.
         const wc = proven_wildcard(v, currentZone, currentName, qname, qtype, check.sigs, result);
         if (wc.failed) return wc.failed;
         const answer = build_answer(v, currentZone, currentName, qname, qtype);
