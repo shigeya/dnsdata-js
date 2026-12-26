@@ -50,6 +50,8 @@ a minor release.
   alias and the value of an answer could include text behind the signed data.
   The DoH, DoT and authoritative resolvers of this library read records off
   the wire and are not affected. Affects v0.4.0 through v0.20.0.
+- The TTL reported with a Secure answer could be longer than the signed one,
+  with every resolver (dnsdata-go UF-023, RFC 4035 §5.3.3).
 - `DNSSecZone.check_rrsig`, `verify_rrsig`, `check_rrset` and `verify_rrset`
   reject (`SigStatus.Invalid`, no error) an RRSIG when the RRset's name is
   not at or below its signer, when its Labels field is above the name's label
@@ -63,7 +65,8 @@ a minor release.
 ### Changed
 
 - An Opt-Out response without the closest encloser proof that RFC 5155
-  §7.2.4 has servers send is Indeterminate; it was Insecure.
+  §7.2.4 has servers send is Indeterminate, or Bogus when it comes with
+  unsigned data; it was Insecure.
 - A wildcard answer, an NXDOMAIN or a wildcard NODATA whose next closer name
   is in an Opt-Out span is Insecure with the reason code `opt-out`, also when
   the DS answers did not show the span; it could be Secure, SecureNXDomain or
@@ -78,8 +81,9 @@ a minor release.
 - In a zone with NSEC, a name whose wildcard is an empty non-terminal is
   SecureNoData; it was SecureNXDomain (RFC 4592 §2.2.2). The `memory`
   resolver answers such a name with NODATA; it answered NXDOMAIN.
-- A denial with no usable record left is Indeterminate, and an NSEC3 with an
-  unknown flag is ignored (RFC 5155 §8.2).
+- A negative answer whose only NSEC or NSEC3 records are of the kinds no
+  longer used (see Security) is Indeterminate. An NSEC3 with an unknown flag
+  is ignored (RFC 5155 §8.2).
 - An RRSIG, NSEC or NSEC3 that does not parse, and a denial record whose
   signature cannot be checked (an unsupported algorithm, for example), is
   left out, and `validate()` goes on with the other records; it rejected with
@@ -87,8 +91,9 @@ a minor release.
   does not parse; it threw.
 - `Result.answer` holds what was signed: `value` is the presentation form of
   the RDATA, as for a record read off the wire (for a type the library does
-  not decode the RFC 3597 form, also when the record was given as text), and
-  a record received twice is listed once.
+  not decode the RFC 3597 form, also when the record was given as text), the
+  owner and signer names are written as names read off the wire are, in the
+  letter case received, and a record received twice is listed once.
 - The `ttl` in an answer, an alias step and `negativeSoa` is not above the
   signed original TTL, nor above the time until the signature expires (RFC
   4035 §5.3.3). It was the TTL received.
@@ -110,15 +115,15 @@ a minor release.
 - An RRset with records of more than one class does not verify, and
   `sign_zone` throws a `SignerError` for one.
 - Only the RRSIGs by the zone the verifier walked to are checked; for a DS
-  that is the parent zone. On a Bogus answer an RRSIG by another signer is no
-  longer listed in `Result.chain`, and an RRset with no RRSIG by its zone has
-  the reason code `no-rrsig` (it was `no-matching-key`); the error class,
+  that is the parent zone. An RRSIG by another signer is no longer listed in
+  `Result.chain`, and an RRset with no RRSIG by its zone has the reason code
+  `no-rrsig` (it was `no-matching-key`); the error class,
   `VerifierSigInvalidError`, is the same.
 
 ### Fixed
 
-- An answer that spells the owner names of one RRset in different ways, as
-  servers that keep the letter case of a query do, validates; it was Bogus.
+- An answer whose owner names have upper-case letters, in a zone or in one
+  RRset spelled in different ways, validates; it could be Bogus.
 - A query for a wildcard's own name, such as `*.example.test.`, validates; it
   was Bogus with `wildcard-proof-missing` (RFC 4034 §3.1.3).
 - A wildcard just below the root can be signed and its answers validate;
