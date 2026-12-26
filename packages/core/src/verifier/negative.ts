@@ -146,7 +146,7 @@ export function nsec_covers(c: NsecCandidate, zone_name: string, name: string): 
 // and Meta-TYPEs, such as * (RFC 6895 §3.1). A type bitmap never lists one
 // (RFC 4034 §4.1.2), so its absence there says nothing about the data at
 // the name (RFC 6840 §4.2).
-function is_qtype_or_meta(t: number): boolean {
+export function is_qtype_or_meta(t: number): boolean {
     return FIRST_META_TYPE <= t && t <= LAST_META_TYPE;
 }
 

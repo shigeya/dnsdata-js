@@ -16,6 +16,18 @@ const TYPE_NS    = StringToRRType('NS');
 const TYPE_DS    = StringToRRType('DS');
 const TYPE_SOA   = StringToRRType('SOA');
 const TYPE_CNAME = StringToRRType('CNAME');
+const TYPE_NSEC  = StringToRRType('NSEC');
+const TYPE_RRSIG = StringToRRType('RRSIG');
+
+// bitmap_proves_no_data is proves_no_data for the type bitmap of n, an
+// NSEC or NSEC3.
+export function bitmap_proves_no_data(n: { covers_type(type: number): boolean }, qtype: number): boolean {
+    if (n.covers_type(qtype)) return false;
+    // A CNAME at the name does not stand in for these: the absence of
+    // qtype in the bitmap is itself the proof.
+    if (qtype === TYPE_CNAME || qtype === TYPE_NSEC || qtype === TYPE_RRSIG) return true;
+    return !n.covers_type(TYPE_CNAME);
+}
 
 export class DNSRR_NSEC extends ResourceRecordHandler {
     readonly next_domain: string;
@@ -133,18 +145,14 @@ export class DNSRR_NSEC extends ResourceRecordHandler {
     // proves_no_data reports whether the bitmap shape is consistent with
     // a NODATA proof for qtype: qtype is absent AND CNAME is absent
     // (because a CNAME would otherwise have produced an answer rather
-    // than NODATA, RFC 4035 §5.4).
+    // than NODATA, RFC 4035 §5.4). For NSEC and RRSIG, which are next to
+    // a CNAME (RFC 4035 §2.5), only their own bit counts.
     //
     // The caller must separately confirm this NSEC's owner equals qname
     // (matching denial) — that is what makes the absent qtype a
     // statement about qname rather than about a neighbour.
     proves_no_data(qtype: number): boolean {
-        if (qtype === TYPE_CNAME) {
-            // The caller is asking specifically about CNAME — the
-            // absence of CNAME in the bitmap is itself the proof.
-            return !this.covers_type(TYPE_CNAME);
-        }
-        return !this.covers_type(qtype) && !this.covers_type(TYPE_CNAME);
+        return bitmap_proves_no_data(this, qtype);
     }
 
     // proves_no_ds reports whether the bitmap shape matches a signed

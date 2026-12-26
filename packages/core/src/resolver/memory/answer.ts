@@ -4,7 +4,7 @@
 import { ResourceRecord } from '../../zone/dns_zone';
 import { ResolverResponse } from '../response';
 import { labels, next_closer, normalize, wildcard_of } from './names';
-import { TYPE_CNAME, TYPE_DNAME, TYPE_DS, TYPE_NS, TYPE_NSEC, TYPE_SOA, ZoneIndex } from './zone_index';
+import { TYPE_CNAME, TYPE_DNAME, TYPE_DS, TYPE_NS, TYPE_NSEC, TYPE_RRSIG, TYPE_SOA, ZoneIndex } from './zone_index';
 
 export const RCODE_NOERROR = 0;
 export const RCODE_NXDOMAIN = 3;
@@ -57,17 +57,25 @@ function referral(idx: ZoneIndex, cut: string): ResolverResponse {
 function existing(idx: ZoneIndex, name: string, qtype: number): ResolverResponse {
     const rs = idx.with_sigs(name, qtype);
     if (rs.length > 0) return response(RCODE_NOERROR, rs);
-    if (qtype !== TYPE_CNAME) {
+    if (!is_at_cname(qtype)) {
         const cname = idx.with_sigs(name, TYPE_CNAME);
         if (cname.length > 0) return response(RCODE_NOERROR, cname);
     }
     return negative(idx, RCODE_NOERROR, no_data_proof(idx, name));
 }
 
+// is_at_cname reports whether qtype is CNAME or one of the types that are
+// next to a CNAME (RFC 4035 §2.5): the CNAME does not answer for one that
+// is not there, such as NSEC in an NSEC3 zone.
+function is_at_cname(qtype: number): boolean {
+    return qtype === TYPE_CNAME || qtype === TYPE_NSEC || qtype === TYPE_RRSIG;
+}
+
 // missing answers a name that does not exist: wildcard synthesis when
 // `*.<closest encloser>` exists (RFC 4035 §3.1.3.3), NODATA when that is
 // an empty non-terminal (RFC 4592 §2.2.2), NXDOMAIN otherwise. A wildcard
-// CNAME is synthesised for a query of any type (RFC 4592 §3.3.3).
+// CNAME is synthesised for a query of any type (RFC 4592 §3.3.3) that is
+// not at the CNAME itself.
 function missing(idx: ZoneIndex, name: string, qtype: number): ResolverResponse {
     const ce = idx.closest_encloser(name);
     const wildcard = wildcard_of(ce);
@@ -76,7 +84,7 @@ function missing(idx: ZoneIndex, name: string, qtype: number): ResolverResponse 
     }
     const proof = next_closer_proof(idx, name, ce);
     let rs = idx.with_sigs(wildcard, qtype);
-    if (rs.length === 0 && qtype !== TYPE_CNAME) {
+    if (rs.length === 0 && !is_at_cname(qtype)) {
         rs = idx.with_sigs(wildcard, TYPE_CNAME);
     }
     if (rs.length === 0) {

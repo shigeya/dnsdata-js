@@ -7,7 +7,7 @@
 import * as crypto from 'crypto';
 import { ResourceRecord } from '../zone/dns_zone';
 import { DNSSecZone, KeyVerifyMode } from '../dnssec/dnssec_zone';
-import { DNSKey, DNSRR_DS } from '../dnssec/dnssec_rr';
+import { DNSKey, DNSRR_DS, DNSRR_NSEC } from '../dnssec/dnssec_rr';
 import { RRSig } from '../dnssec/rrsig';
 import { StringToRRType } from '../types/dns_type_table';
 import { equal_canonical_names } from '../dnssec/dnssec_util';
@@ -32,7 +32,7 @@ import {
     qtype_mnemonic,
 } from './verifier';
 import { try_cname, try_dname } from './alias';
-import { type Denial, no_ds_proof, opt_out_outcome } from './negative';
+import { type Denial, is_qtype_or_meta, no_ds_proof, opt_out_outcome } from './negative';
 import { ancestors_of, prove_no_data, prove_nx_domain } from './leaf_negative';
 import { proven_wildcard } from './wildcard';
 import { build_answer } from './answer';
@@ -45,6 +45,8 @@ const TYPE_RRSIG  = StringToRRType('RRSIG');
 const TYPE_DNAME  = StringToRRType('DNAME');
 const TYPE_CNAME  = StringToRRType('CNAME');
 const TYPE_NSEC   = StringToRRType('NSEC');
+const TYPE_NS     = StringToRRType('NS');
+const TYPE_SOA    = StringToRRType('SOA');
 
 // Walks the DNSSEC chain of trust from the root zone down to
 // (qname, qtype), chasing CNAME / DNAME redirections up to
@@ -406,8 +408,13 @@ async function resolve_leaf(v: Verifier, currentZone: DNSSecZone, currentName: s
         if (hop) return hop;
     }
     if (added > 0) {
+        if (qtype === TYPE_NSEC && holds_parent_nsec(currentZone, qname)) return { verdict: Verdict.Indeterminate };
         const check = check_rrset(v, currentZone, currentName, qname, qtype, KeyVerifyMode.None, result);
         if (!check.ok) {
+            // The CNAME synthesised from a DNAME has no RRSIG.
+            const dname = qtype === TYPE_CNAME
+                ? through_dname(v, currentZone, currentName, qname, qtype, result) : null;
+            if (dname) return dname;
             add_zone_sigs(v, result, currentName, check.sigs);
             return bogus_outcome(currentName,
                 `RRSIG over ${qname}/${qtype_mnemonic(qtype)} did not verify under ${currentName}`, check.code);
@@ -439,7 +446,7 @@ async function resolve_leaf(v: Verifier, currentZone: DNSSecZone, currentName: s
     // (RFC 6672 §5.3.1), so trying CNAME first would report the signed
     // DNAME as Bogus. The target is derived from the DNAME; the
     // synthesised CNAME is not used.
-    const dname = try_dname(v, currentZone, currentName, qname, result);
+    const dname = through_dname(v, currentZone, currentName, qname, qtype, result);
     if (dname) return dname;
     const cname = follows_cname(qtype) ? try_cname(v, currentZone, currentName, qname, result) : null;
     if (cname) return cname;
@@ -453,10 +460,34 @@ async function resolve_leaf(v: Verifier, currentZone: DNSSecZone, currentName: s
 }
 
 // follows_cname reports whether a query for qtype goes on at the target of
-// a CNAME (RFC 1034 §3.6.2): not one for the CNAME, nor for the types that
-// are at the same name as it (RFC 4035 §2.5).
+// a CNAME (RFC 1034 §3.6.2): not one for the CNAME or for *, which the
+// CNAME matches, nor for the types that are at the same name as it
+// (RFC 4035 §2.5).
 function follows_cname(qtype: number): boolean {
-    return qtype !== TYPE_CNAME && qtype !== TYPE_NSEC && qtype !== TYPE_RRSIG;
+    return qtype !== TYPE_CNAME && qtype !== TYPE_NSEC && qtype !== TYPE_RRSIG && !is_qtype_or_meta(qtype);
+}
+
+// through_dname returns the hop of a DNAME above qname, or null when there
+// is none. A query for the CNAME does not go on at the DNAME's target:
+// qname has a CNAME, the one synthesised from the DNAME (RFC 6672 §3.1).
+// It has no RRSIG to make it a Secure answer, so the hop is Indeterminate
+// once the DNAME has verified.
+function through_dname(v: Verifier, zone: DNSSecZone, zoneName: string, qname: string, qtype: number,
+                       result: Result): HopOutcome | null {
+    const hop = try_dname(v, zone, zoneName, qname, result);
+    return qtype === TYPE_CNAME && hop?.alias ? { verdict: Verdict.Indeterminate } : hop;
+}
+
+// holds_parent_nsec reports whether z holds, at name, the NSEC of the
+// parent side of a zone cut: NS without SOA. A server of both zones may
+// answer a query for the NSEC with it, alone or next to the child's
+// (RFC 4035 §3), but it does not list the types at name, so it is neither
+// the Secure answer nor, not being signed by the child, a Bogus one.
+function holds_parent_nsec(z: DNSSecZone, name: string): boolean {
+    return z.find_rrset(name, TYPE_NSEC).some((rr) => {
+        const n = z.handler(rr);
+        return n instanceof DNSRR_NSEC && n.covers_type(TYPE_NS) && !n.covers_type(TYPE_SOA);
+    });
 }
 
 // denial_outcome is the outcome of a hop that ends in denial, proven in
@@ -630,9 +661,13 @@ export function descendant_zones(qname: string): string[] {
 // record more than once: each alias hop walks again from the root, and
 // two answers can carry the same NSEC / NSEC3 and its RRSIG. UF-011.
 function push_evidence(into: Record<string, string[]>, key: string, value: string): void {
-    const list = into[key];
-    if (!list) into[key] = [value];
-    else if (!list.includes(value)) list.push(value);
+    // A key can be the name of a member of every object, such as
+    // constructor or __proto__, which is then not a list held so far.
+    if (!Object.prototype.hasOwnProperty.call(into, key)) {
+        Object.defineProperty(into, key, { value: [value], writable: true, enumerable: true, configurable: true });
+    } else if (!into[key].includes(value)) {
+        into[key].push(value);
+    }
 }
 
 // summarize_zone collects a ZoneStep for the result chain. The DNSKEYs

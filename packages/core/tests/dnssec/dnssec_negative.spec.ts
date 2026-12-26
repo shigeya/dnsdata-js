@@ -143,6 +143,14 @@ describe('DNSRR_NSEC3.proves_no_data / proves_no_ds', () => {
         expect(nsec3.proves_no_data(TYPE_A)).toBe(false);
     });
 
+    // NSEC and RRSIG are next to a CNAME (RFC 4035 §2.5), so only their own
+    // bit counts. An NSEC3 bitmap does not list NSEC.
+    it.each([['NSEC', true], ['RRSIG', false], ['AAAA', false], ['CNAME', false]])(
+        'with CNAME and RRSIG at the name, NODATA for %s: %s', (qtype, want) => {
+            const nsec3 = new DNSRR_NSEC3(null, '1 0 0 - 2T7B4G4VSA5SMI47K61MV5BV1A22BOJR CNAME RRSIG');
+            expect(nsec3.proves_no_data(StringToRRType(qtype))).toBe(want);
+        });
+
     it('proves no-DS for NS without DS and SOA', () => {
         const nsec3 = new DNSRR_NSEC3(null, '1 0 0 - 2T7B4G4VSA5SMI47K61MV5BV1A22BOJR NS RRSIG NSEC3');
         expect(nsec3.proves_no_ds()).toBe(true);

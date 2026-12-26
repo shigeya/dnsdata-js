@@ -9,12 +9,11 @@ import { parse_uint } from '../wire/uint';
 import { StringToRRType } from '../types/dns_type_table';
 import { ResourceRecord, ResourceRecordHandler } from '../zone/dns_zone';
 import { DNSZonePresentationFormatError } from '../dns_exception';
-import { DNSRR_NSEC } from './nsec';
+import { DNSRR_NSEC, bitmap_proves_no_data } from './nsec';
 
 const TYPE_NS    = StringToRRType('NS');
 const TYPE_DS    = StringToRRType('DS');
 const TYPE_SOA   = StringToRRType('SOA');
-const TYPE_CNAME = StringToRRType('CNAME');
 
 // NSEC3 opt-out flag (RFC 5155 §3.1.2.1, bit 0 of the Flags field).
 const NSEC3_OPT_OUT_FLAG = 0x01;
@@ -81,12 +80,11 @@ export class DNSRR_NSEC3 extends ResourceRecordHandler {
     }
 
     // proves_no_data mirrors [DNSRR_NSEC.proves_no_data]: the bitmap
-    // must NOT cover qtype and must NOT cover CNAME.
+    // must NOT cover qtype, and must NOT cover CNAME unless qtype is NSEC
+    // or RRSIG. An NSEC3 bitmap never lists NSEC, as an NSEC3 zone has
+    // none.
     proves_no_data(qtype: number): boolean {
-        if (qtype === TYPE_CNAME) {
-            return !this.covers_type(TYPE_CNAME);
-        }
-        return !this.covers_type(qtype) && !this.covers_type(TYPE_CNAME);
+        return bitmap_proves_no_data(this, qtype);
     }
 
     // proves_no_ds mirrors [DNSRR_NSEC.proves_no_ds]: NS present, DS
