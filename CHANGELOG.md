@@ -12,7 +12,7 @@ co-developed under the model described in
 "is your TS verifier as featureful as the Go one of the same
 version?" question answerable at a glance.
 
-## [Unreleased]
+## [0.21.0] — 2026-12-26
 
 A security release, together with dnsdata-go and dnsdata-rs: the verifier
 could accept forged DNS responses. **Every earlier version is affected;

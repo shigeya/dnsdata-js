@@ -355,6 +355,7 @@ captures the high-level milestones.
 | v0.18.0 | Released with dnsdata-go and dnsdata-rs 0.18.0. The reason codes `opt-out` (an Opt-Out NSEC3 covers the delegation) and `ds-unsupported` (no DS is usable), both under `VerifierNoDSError`, apart from `no-ds` (a DS proven absent); `no_ds_proof()`; `reasonCode` on the insecure case of the shared signed vectors | UF-019 |
 | v0.19.0 | Released with dnsdata-go and dnsdata-rs 0.19.0. Opt-in zone-cut discovery from the RRSIG signer names (`VerifierOptions.cutDiscovery: 'signer'`): the DS is asked for at the zone cuts only, with a fallback to the label walk reported as a `cut-fallback` step; `dnsview -cut-discovery` | UP-026 |
 | v0.20.0 | Released with dnsdata-go and dnsdata-rs 0.20.0. `dnsview -transport udp\|dot\|doh` validates against one DoT or DoH server as well as plain DNS (`net_resolver`); the library is unchanged | UP-023 |
+| v0.21.0 | Security release, with dnsdata-go and dnsdata-rs 0.21.0. The verifier uses only the keys it verified, accepts in denial and wildcard proofs only the records that prove them, and reports what was signed; some answers get a different verdict | UF-020 – UF-023 |
 
 Coordinated with mailsec-probe Phase 3.0 (target: mailsec-probe v0.1.0
 → v0.3.0).
