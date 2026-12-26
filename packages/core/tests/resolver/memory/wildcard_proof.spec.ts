@@ -6,20 +6,17 @@
 // Ports dnsdata-go `resolver/memory/wildcard_proof_test.go`.
 
 import * as signer from '../../../src/dnssec/signer';
-import { Authority, new_authority, with_zone } from '../../../src/resolver/memory';
-import { ResolverResponse } from '../../../src/resolver/response';
-import { RRTypeName, StringToRRType } from '../../../src/types/dns_type_table';
-import { CutDiscovery } from '../../../src/verifier/cut';
+import { new_authority, with_zone } from '../../../src/resolver/memory';
 import { ReasonCode } from '../../../src/verifier/reason';
-import { Resolver } from '../../../src/verifier/resolver';
-import { Result } from '../../../src/verifier/result';
 import { Verdict } from '../../../src/verifier/verdict';
-import { Verifier } from '../../../src/verifier/verifier';
-import { ResourceRecord, Zone } from '../../../src/zone/dns_zone';
-import { expiration, fixedKey, inception, now, readZone } from './helpers';
+import { ResourceRecord } from '../../../src/zone/dns_zone';
+import {
+    DENIAL_KINDS, DenialKind, MODES, NSEC3_KIND, NSEC_KIND, SignedTest, denials, relabelled, run_script, validate,
+} from './denial_helpers';
+import { expiration, fixedKey, inception, readZone } from './helpers';
 
-const T = (name: string): number => StringToRRType(name);
-const MODES: readonly CutDiscovery[] = ['label', 'signer'];
+// Every RRset of test. has an RRSIG by each of the two ZSKs of build.
+const SIGS_PER_RRSET = 2;
 
 const ZONE_TEXT = `$ORIGIN test.
 $TTL 3600
@@ -44,25 +41,9 @@ ns.host. 86400 A 192.0.2.1
 *. 86400 A 192.0.2.99
 `;
 
-interface DenialKind {
-    readonly name: string;
-    readonly nsec3?: signer.NSEC3Options;
-    readonly optOut: boolean;
-}
-
-const NSEC_KIND: DenialKind = { name: 'nsec', optOut: false };
-const NSEC3_KIND: DenialKind = { name: 'nsec3', nsec3: {}, optOut: false };
-const OPT_OUT_KIND: DenialKind = { name: 'nsec3 opt-out', nsec3: { optOut: true }, optOut: true };
-
-// WildcardProof is the root and test., signed with two ZSKs so that every
+// build signs the root and test., the latter with two ZSKs so that every
 // RRset of test. has two valid RRSIGs.
-interface WildcardProof {
-    readonly auth: Authority;
-    readonly tld: Zone;
-    readonly rootKSK: signer.Key;
-}
-
-function build(kind: DenialKind): WildcardProof {
+function build(kind: DenialKind): SignedTest {
     const opts = { inception, expiration, nsec3: kind.nsec3 };
     const rootKSK = fixedKey('.', 'root-ksk', signer.FlagsKSK);
     const tldKeys = [
@@ -83,31 +64,6 @@ test. 86400 DS ${tldKeys[0].ds(signer.DigestSHA256)}
     return { auth, tld, rootKSK };
 }
 
-function covers(rr: ResourceRecord, type_prefix: string): boolean {
-    return rr.type === T('RRSIG') && rr.value.startsWith(type_prefix);
-}
-
-// relabelled returns the zone's rrtype RRset at owner and its RRSIGs with
-// their owner name replaced by as_name.
-function relabelled(w: WildcardProof, owner: string, rrtype: string, as_name: string):
-{ rrset: ResourceRecord[]; sigs: ResourceRecord[] } {
-    const at = [...w.tld.all_records()].filter((rr) => rr.label === owner);
-    const copy = (rr: ResourceRecord): ResourceRecord =>
-        new ResourceRecord(as_name, rr.ttl, 'IN', RRTypeName(rr.type), rr.value);
-    const rrset = at.filter((rr) => rr.type === T(rrtype)).map(copy);
-    const sigs = at.filter((rr) => covers(rr, `${rrtype} `)).map(copy);
-    if (rrset.length === 0 || sigs.length !== 2) {
-        throw new Error(`${owner} ${rrtype}: ${rrset.length} records, ${sigs.length} RRSIGs, want some and 2`);
-    }
-    return { rrset, sigs };
-}
-
-// denials returns every NSEC / NSEC3 of the zone with its RRSIGs.
-function denials(w: WildcardProof): ResourceRecord[] {
-    return [...w.tld.all_records()].filter((rr) =>
-        rr.type === T('NSEC') || rr.type === T('NSEC3') || covers(rr, 'NSEC'));
-}
-
 // SigFields are the fields of an RRSIG a test replaces.
 interface SigFields {
     readonly labels: number;
@@ -121,27 +77,6 @@ function broken_sig(sig: ResourceRecord, fields: SigFields): ResourceRecord {
     const value = [type, algorithm, fields.labels, ttl, expire, from,
         fields.keyTag ?? tag, fields.signer ?? by, ...rest].join(' ');
     return new ResourceRecord(sig.label, sig.ttl, 'IN', 'RRSIG', value);
-}
-
-// Scripted answers one (qname, A) with records and, with noDS, every DS
-// query below test. with nothing; the authority answers the rest.
-class Scripted implements Resolver {
-    constructor(private readonly auth: Authority, private readonly qname: string,
-                private readonly records: readonly ResourceRecord[], private readonly noDS = false) {}
-
-    async query(name: string, qtype: number, signal?: AbortSignal): Promise<ResolverResponse> {
-        const resp = await this.auth.query(name, qtype, signal);
-        if (name === this.qname && qtype === T('A')) return { ...resp, rcode: 0, records: [...this.records] };
-        if (this.noDS && qtype === T('DS') && name !== 'test.') return { ...resp, rcode: 0, records: [] };
-        return resp;
-    }
-}
-
-function validate(w: WildcardProof, resolver: Resolver, mode: CutDiscovery, qname: string, qtype: string): Promise<Result> {
-    return new Verifier({
-        resolver, trustAnchors: signer.root_anchors(w.rootKSK), now: () => now,
-        zoneHandlers: true, cutDiscovery: mode,
-    }).validate(qname, T(qtype));
 }
 
 // with_broken lists the answer alone and with one broken RRSIG before and
@@ -162,7 +97,7 @@ function with_broken(rrset: ResourceRecord[], sigs: ResourceRecord[],
 }
 
 describe.each(MODES)('wildcard proof, cutDiscovery %s', (mode) => {
-    describe.each([NSEC_KIND, NSEC3_KIND, OPT_OUT_KIND])('$name', (kind) => {
+    describe.each(DENIAL_KINDS)('$name', (kind) => {
         const w = build(kind);
 
         // A wildcard RRset at a name whose next closer name exists, as a
@@ -179,11 +114,11 @@ describe.each(MODES)('wildcard proof, cutDiscovery %s', (mode) => {
             ['q.y.sub.wd.test.', '*.wd.test.', 'y.sub.wd.test.', 'DNAME', 3],
             ['x.ent.wd.test.', '*.wd.test.', 'ent.wd.test.', 'DNAME', 3],
         ])('%s is not Secure with %s at %s (%s)', async (qname, wildcard, owner, rrtype, labels) => {
-            const { rrset, sigs } = relabelled(w, wildcard, rrtype, owner);
+            const { rrset, sigs } = relabelled(w, wildcard, rrtype, owner, SIGS_PER_RRSET);
             const variants = [{ labels }, { labels, keyTag: 1 }, { labels, signer: 'other.test.' }];
             for (const [what, records] of with_broken(rrset, sigs, variants)) {
-                const resolver = new Scripted(w.auth, qname, [...records, ...denials(w)], true);
-                const res = await validate(w, resolver, mode, qname, 'A');
+                const res = await run_script(w, mode,
+                    { qname, qtype: 'A', records: [...records, ...denials(w)], dsRecords: [] });
                 if (kind.optOut) {
                     // An Opt-Out span makes some of these Insecure.
                     expect([what, res.verdict]).not.toEqual([what, Verdict.Secure]);
@@ -229,34 +164,34 @@ describe.each(MODES)('wildcard proof, cutDiscovery %s', (mode) => {
             ['a.b.wc.test.', '*.wc.test.', 'a.b.wc.test.', 'CNAME'],
             ['q.a.b.wd.test.', '*.wd.test.', 'a.b.wd.test.', 'DNAME'],
         ])('%s follows %s at %s (%s)', async (qname, wildcard, owner, rrtype) => {
-            const { rrset, sigs } = relabelled(w, wildcard, rrtype, owner);
+            const { rrset, sigs } = relabelled(w, wildcard, rrtype, owner, SIGS_PER_RRSET);
             for (const [what, records] of with_broken(rrset, sigs, [{ labels: 3 }])) {
-                const res = await validate(w, new Scripted(w.auth, qname, [...records, ...denials(w)]), mode, qname, 'A');
+                const res = await run_script(w, mode, { qname, qtype: 'A', records: [...records, ...denials(w)] });
                 const hops = (res.aliases ?? []).map((a) => [a.verdict, a.wildcard?.source]);
                 expect([what, hops]).toEqual([what, [[Verdict.Secure, wildcard]]]);
             }
         });
 
         it('takes the wildcard from the RRSIGs that verify only', async () => {
-            const { rrset, sigs } = relabelled(w, '*.test.', 'A', 'a.b.test.');
+            const { rrset, sigs } = relabelled(w, '*.test.', 'A', 'a.b.test.', SIGS_PER_RRSET);
             const answers = [
                 ...with_broken(rrset, sigs, [{ labels: 0 }, { labels: 2 }, { labels: 3 }]),
                 ['one valid RRSIG', [...rrset, sigs[0]]] as [string, ResourceRecord[]],
             ];
             for (const [what, records] of answers) {
-                const resolver = new Scripted(w.auth, 'a.b.test.', [...records, ...denials(w)]);
-                const res = await validate(w, resolver, mode, 'a.b.test.', 'A');
+                const res = await run_script(w, mode,
+                    { qname: 'a.b.test.', qtype: 'A', records: [...records, ...denials(w)] });
                 expect([what, res.verdict, res.wildcard?.source]).toEqual([what, Verdict.Secure, '*.test.']);
             }
         });
 
         // same.test. has the wildcard's data and an RRSIG of its own.
         it('does not take an RRset signed at its own name for a synthesised one', async () => {
-            const own = relabelled(w, 'same.test.', 'A', 'same.test.');
-            const wild = relabelled(w, '*.test.', 'A', 'same.test.');
+            const own = relabelled(w, 'same.test.', 'A', 'same.test.', SIGS_PER_RRSET);
+            const wild = relabelled(w, '*.test.', 'A', 'same.test.', SIGS_PER_RRSET);
             for (const sigs of [[...own.sigs, ...wild.sigs], [...wild.sigs, ...own.sigs]]) {
-                const resolver = new Scripted(w.auth, 'same.test.', [...own.rrset, ...sigs, ...denials(w)]);
-                const res = await validate(w, resolver, mode, 'same.test.', 'A');
+                const res = await run_script(w, mode,
+                    { qname: 'same.test.', qtype: 'A', records: [...own.rrset, ...sigs, ...denials(w)] });
                 expect([res.verdict, res.wildcard]).toEqual([Verdict.Secure, undefined]);
             }
         });
@@ -265,9 +200,9 @@ describe.each(MODES)('wildcard proof, cutDiscovery %s', (mode) => {
             const res = await validate(w, w.auth, mode, '*.b.test.', 'A');
             expect([res.verdict, res.wildcard?.source]).toEqual([Verdict.Secure, '*.test.']);
             for (const owner of ['*.sub.test.', '*.ent.test.']) {
-                const { rrset, sigs } = relabelled(w, '*.test.', 'A', owner);
-                const resolver = new Scripted(w.auth, owner, [...rrset, ...sigs, ...denials(w)], true);
-                const replayed = await validate(w, resolver, mode, owner, 'A');
+                const { rrset, sigs } = relabelled(w, '*.test.', 'A', owner, SIGS_PER_RRSET);
+                const replayed = await run_script(w, mode,
+                    { qname: owner, qtype: 'A', records: [...rrset, ...sigs, ...denials(w)], dsRecords: [] });
                 expect([owner, replayed.verdict]).toEqual([owner, Verdict.Bogus]);
             }
         });

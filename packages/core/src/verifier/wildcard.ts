@@ -10,6 +10,7 @@ import { HopOutcome, WildcardInfo } from './result';
 import { is_strict_subdomain } from './leaf_negative';
 import {
     nsec_candidates,
+    nsec_covers,
     nsec3_candidates,
     verifies_in,
 } from './negative';
@@ -94,7 +95,7 @@ export function detect_wildcard(z: DNSSecZone, qname: string, qtype: number,
 export function prove_qname_non_existence(z: DNSSecZone, zone_name: string, next_closer: string): string | null {
     // NSEC first.
     for (const c of nsec_candidates(z)) {
-        if (!c.nsec.covers_name(c.owner, next_closer)) continue;
+        if (!nsec_covers(c, zone_name, next_closer)) continue;
         if (is_strict_subdomain(c.nsec.next_domain, next_closer)) continue;
         if (!verifies_in(z, zone_name, c.owner, TYPE_NSEC)) continue;
         return `NSEC at ${c.owner} covers next-closer ${next_closer}`;

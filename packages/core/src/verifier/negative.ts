@@ -4,8 +4,14 @@
 import { DNSSecZone, KeyVerifyMode } from '../dnssec/dnssec_zone';
 import { DNSRR_NSEC, DNSRR_NSEC3, owner_hash_from_name } from '../dnssec/dnssec_rr';
 import { StringToRRType } from '../types/dns_type_table';
+import { equal_canonical_names, label_count } from '../dnssec/dnssec_util';
+import { is_strict_subdomain } from './leaf_negative';
 import { ReasonCode } from './reason';
 
+const TYPE_NS    = StringToRRType('NS');
+const TYPE_SOA   = StringToRRType('SOA');
+const TYPE_DNAME = StringToRRType('DNAME');
+const TYPE_DS    = StringToRRType('DS');
 const TYPE_NSEC  = StringToRRType('NSEC');
 const TYPE_NSEC3 = StringToRRType('NSEC3');
 
@@ -50,6 +56,58 @@ export function nsec3_candidates(z: DNSSecZone): Nsec3Candidate[] {
         out.push({ owner: rr.label, ownerHash: hash, nsec3: h });
     }
     return out;
+}
+
+// TypeBitmap is the type list of an NSEC or NSEC3 record.
+interface TypeBitmap {
+    covers_type(type: number): boolean;
+}
+
+// is_delegation reports whether n, a record of the zone named zone_name
+// with the (original) owner name owner, is at a delegation point: NS
+// without SOA, and not at the zone's own apex (an "ancestor delegation"
+// record, RFC 6840 §4.1).
+function is_delegation(n: TypeBitmap, zone_name: string, owner: string): boolean {
+    return n.covers_type(TYPE_NS) && !n.covers_type(TYPE_SOA) && !equal_canonical_names(owner, zone_name);
+}
+
+// denies_below reports whether n can take part in denying names below
+// owner: not at a delegation point, whose child zone holds them, nor at a
+// DNAME, which redirects them (RFC 6840 §4.1, RFC 5155 §8.3).
+export function denies_below(n: TypeBitmap, zone_name: string, owner: string): boolean {
+    return !n.covers_type(TYPE_DNAME) && !is_delegation(n, zone_name, owner);
+}
+
+// denies_type_at reports whether n can deny qtype at owner. At a zone cut
+// the DS belongs to the parent and every other type to the child, so the
+// parent's record denies the DS only (RFC 6840 §4.1) and the one at a
+// zone's own apex all but the DS (RFC 4035 §5.2). The root has no parent.
+function denies_type_at(n: TypeBitmap, zone_name: string, owner: string, qtype: number): boolean {
+    if (qtype !== TYPE_DS) return !is_delegation(n, zone_name, owner);
+    const is_apex = n.covers_type(TYPE_SOA) || equal_canonical_names(owner, zone_name);
+    return !is_apex || label_count(owner) === 0;
+}
+
+// nsec_covers reports whether c, a record of the zone named zone_name,
+// proves that no rrset is at name: name is in its range, and not below an
+// owner whose subdomains c says nothing about (denies_below).
+export function nsec_covers(c: NsecCandidate, zone_name: string, name: string): boolean {
+    return c.nsec.covers_name(c.owner, name) &&
+        (denies_below(c.nsec, zone_name, c.owner) || !is_strict_subdomain(name, c.owner));
+}
+
+// nsec_denies_type reports whether c, a record of the zone named
+// zone_name, is at name and proves that qtype is not.
+export function nsec_denies_type(c: NsecCandidate, zone_name: string, name: string, qtype: number): boolean {
+    return c.nsec.matches_name(c.owner, name) && c.nsec.proves_no_data(qtype) &&
+        denies_type_at(c.nsec, zone_name, name, qtype);
+}
+
+// nsec3_denies_type reports whether c, a record of the zone named
+// zone_name already known to match H(name), proves that qtype is not at
+// name.
+export function nsec3_denies_type(c: Nsec3Candidate, zone_name: string, name: string, qtype: number): boolean {
+    return c.nsec3.proves_no_data(qtype) && denies_type_at(c.nsec3, zone_name, name, qtype);
 }
 
 export function bytes_equal(a: Uint8Array, b: Uint8Array): boolean {
