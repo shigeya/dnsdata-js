@@ -58,6 +58,29 @@ export function last_n_labels(name: string, n: number): string {
     return labels.slice(labels.length - n).join('.') + '.';
 }
 
+// signer_contains reports whether an RRSIG with the given Signer's Name
+// and Labels field may authenticate the RRset at name, judged from the
+// names alone: name is at or below the signer (RFC 4035 §5.3.1), labels
+// is at most name's label count (§5.3.1), and the owner rebuilt from it
+// (§5.3.2) is a strict subdomain of the signer, or equal to both the
+// signer and name (draft-zhang-dnssec-wildcard-validation-03 §4.1). With
+// name at or below the signer, that last condition is labels >= the
+// signer's label count, or, for a signer whose left-most label is an
+// asterisk, name equal to the signer with labels one less (that draft's
+// Appendix B).
+//
+// It does not decide that the signer is the zone authoritative for name;
+// the caller's choice of keys does. Ports dnsdata-go `signerContains`.
+export function signer_contains(name: string, signer: string, labels: number): boolean {
+    const owner = canon_labels(name);
+    const apex = canon_labels(signer);
+    const below = owner.length - apex.length;
+    if (labels > owner.length || below < 0) return false;
+    if (!apex.every((label, i) => label === owner[below + i])) return false;
+    if (labels >= apex.length) return true;
+    return below === 0 && labels === apex.length - 1 && apex[0] === '*';
+}
+
 // canon_labels lower-cases name and splits it into its labels, left-most
 // first, at the dots that are not escaped (split_labels, UF-014). An
 // empty name or bare "." returns an empty array.

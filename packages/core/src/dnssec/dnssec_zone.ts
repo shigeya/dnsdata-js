@@ -10,7 +10,7 @@ import { Registry, default_registry } from '../zone/registry';
 import { GENERIC_RDATA_MARKER } from '../zone/generic';
 import { DNSZoneRDataFormatError } from '../dns_exception';
 import { DNSKey, RRSig, DNSRR_DS } from './dnssec_rr';
-import { label_count, last_n_labels } from './dnssec_util';
+import { equal_canonical_names, label_count, last_n_labels, signer_contains } from './dnssec_util';
 import { SigResult, SigStatus, as_error, rrset_verified, verify_with_any } from './sigcheck';
 // As of P8, RR handler registration is opt-in via registerAllHandlers()
 // (or the per-pkg register_dnssec_handlers / register_legacy_handlers
@@ -132,6 +132,10 @@ export class DNSSecZone extends Zone {
         return this.trusted_keys.has(key_identity(key));
     }
 
+    // find_rrsigs returns the RRSIGs that cover the (name, type_covered)
+    // rrset. A signer, when given, additionally filters by signer name,
+    // compared as a DNS name (case-insensitively, with or without the
+    // final dot).
     find_rrsigs(name: string, type_covered: number, signer?: string): RRSig[] {
         const rrsig_type = StringToRRType('RRSIG');
         const candidates = this.find_rrset(name, rrsig_type);
@@ -145,7 +149,7 @@ export class DNSSecZone extends Zone {
 
             const handler = this.handler(rr);
             if (handler instanceof RRSig && handler.type_covered === type_covered) {
-                if (!signer || handler.signer === signer) {
+                if (!signer || equal_canonical_names(handler.signer, signer)) {
                     result.push(handler);
                 }
             }
@@ -233,9 +237,11 @@ export class DNSSecZone extends Zone {
     // bool.
     //
     // The checks run in this order, the first failing one deciding the
-    // status: validity window (only with a clock, [set_clock]); key
-    // lookup by signer, key tag and algorithm ([find_dnskeys]); key mode,
-    // which keeps the candidate keys mode accepts ([keys_for_mode];
+    // status: validity window (only with a clock, [set_clock]); signer
+    // containment (Invalid when the owner name the RRSIG rebuilds is not
+    // at or below its signer, see [signer_contains]); key lookup by
+    // signer, key tag and algorithm ([find_dnskeys]); key mode, which
+    // keeps the candidate keys mode accepts ([keys_for_mode];
     // NoMatchingKey when none is left); signature. The signature is
     // always checked, in every mode, and verifies when it verifies under
     // any one of the remaining keys (key tags collide); otherwise the
@@ -245,6 +251,7 @@ export class DNSSecZone extends Zone {
                 mode: KeyVerifyMode = KeyVerifyMode.None): SigResult {
         const validity = this.validity_status(rrsig);
         if (validity !== SigStatus.Verified) return { rrsig, status: validity };
+        if (!signer_contains(name, rrsig.signer, rrsig.labels)) return { rrsig, status: SigStatus.Invalid };
 
         const candidates = this.find_dnskeys(rrsig.signer, rrsig.key_tag, rrsig.algorithm);
         const { keys, error } = this.keys_for_mode(candidates, mode);
