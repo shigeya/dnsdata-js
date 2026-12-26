@@ -157,6 +157,22 @@ describe.each(MODES)('denial proofs, cutDiscovery %s', (mode) => {
             expect(outcome(await validate(w, resolver, mode, 'child.test.', 'DS'))).toMatch(REJECTED);
         });
 
+        // A query for the CNAME at a name, or for a type that is next to
+        // one (RFC 4035 §2.5), is about that name. When the answer lacks
+        // the record, what the CNAME leads to says nothing about it.
+        it.each(['CNAME', 'NSEC', 'RRSIG'])('does not follow the CNAME for al.test. %s', async (qtype) => {
+            const honest = outcome(await validate(w, w.auth, mode, 'al.test.', qtype));
+            for (const [what, records] of [['nothing', []], ['denials', denials(w)]] as const) {
+                const got = outcome(await run_script(w, mode, { qname: 'al.test.', qtype, records }));
+                if (got !== honest) expect([what, got]).toEqual([what, expect.stringMatching(REJECTED)]);
+            }
+        });
+
+        it.each(['A', 'MX'])('follows the CNAME for al.test. %s', async (qtype) => {
+            const res = await validate(w, w.auth, mode, 'al.test.', qtype);
+            expect(res.aliases).toHaveLength(1);
+        });
+
         // A record that shows which types are at a name does not show that
         // a query for * has no data there (RFC 6840 §4.2), be it alone or
         // next to every RRset of the name, which is what a server that

@@ -43,6 +43,8 @@ const TYPE_DNSKEY = StringToRRType('DNSKEY');
 const TYPE_DS     = StringToRRType('DS');
 const TYPE_RRSIG  = StringToRRType('RRSIG');
 const TYPE_DNAME  = StringToRRType('DNAME');
+const TYPE_CNAME  = StringToRRType('CNAME');
+const TYPE_NSEC   = StringToRRType('NSEC');
 
 // Walks the DNSSEC chain of trust from the root zone down to
 // (qname, qtype), chasing CNAME / DNAME redirections up to
@@ -439,7 +441,7 @@ async function resolve_leaf(v: Verifier, currentZone: DNSSecZone, currentName: s
     // synthesised CNAME is not used.
     const dname = try_dname(v, currentZone, currentName, qname, result);
     if (dname) return dname;
-    const cname = try_cname(v, currentZone, currentName, qname, result);
+    const cname = follows_cname(qtype) ? try_cname(v, currentZone, currentName, qname, result) : null;
     if (cname) return cname;
 
     // No alias — fall back to negative-existence proofs.
@@ -448,6 +450,13 @@ async function resolve_leaf(v: Verifier, currentZone: DNSSecZone, currentName: s
     const nxDomain = prove_nx_domain(currentZone, currentName, qname);
     if (nxDomain) return denial_outcome(v, Verdict.SecureNXDomain, nxDomain, currentZone, currentName);
     return { verdict: Verdict.Indeterminate };
+}
+
+// follows_cname reports whether a query for qtype goes on at the target of
+// a CNAME (RFC 1034 §3.6.2): not one for the CNAME, nor for the types that
+// are at the same name as it (RFC 4035 §2.5).
+function follows_cname(qtype: number): boolean {
+    return qtype !== TYPE_CNAME && qtype !== TYPE_NSEC && qtype !== TYPE_RRSIG;
 }
 
 // denial_outcome is the outcome of a hop that ends in denial, proven in

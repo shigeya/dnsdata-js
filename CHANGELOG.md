@@ -37,8 +37,10 @@ a minor release.
   name absent; an NSEC or NSEC3 expanded from a wildcard is not used; the
   records of a delegation or a DNAME do not deny the names below it, nor
   those of an apex its DS; an Opt-Out span needs the closest encloser proof;
-  and a type bitmap says nothing about a query for `*` and the other types
-  128 to 255. Affects v0.4.0 through v0.20.0.
+  a type bitmap says nothing about a query for `*` and the other types 128 to
+  255; and a query of type CNAME, NSEC or RRSIG, which was decided at the
+  target of a CNAME when the answer lacked the record, is decided at the name
+  itself. Affects v0.4.0 through v0.20.0.
 - **Records given to the verifier as text could say more than was signed**
   (dnsdata-go UF-023). A number too large for its field was cut to the low
   bits of the field when the signature was checked, and used as it was
@@ -69,6 +71,10 @@ a minor release.
 - A query for a type from 128 to 255, such as `*`, is Indeterminate at a name
   that has records; it was SecureNoData, also for a complete answer (RFC 6840
   §4.2).
+- A query of type CNAME, NSEC or RRSIG does not follow a CNAME (RFC 1034
+  §3.6.2, RFC 4035 §2.5): the verdict is that of the name itself, and
+  Indeterminate when the answer holds neither the record nor a proof. It was
+  that of the CNAME's target.
 - In a zone with NSEC, a name whose wildcard is an empty non-terminal is
   SecureNoData; it was SecureNXDomain (RFC 4592 §2.2.2). The `memory`
   resolver answers such a name with NODATA; it answered NXDOMAIN.
