@@ -109,7 +109,7 @@ describe('memory authority: new_authority errors', () => {
     const badRRSIG = new Zone();
     badRRSIG.add_rr_from_parts('example.test.', 60, 'IN', 'RRSIG', 'not an rrsig');
     const badNSEC = new Zone();
-    badNSEC.add_rr_from_parts('example.test.', 60, 'IN', 'NSEC', 'lonely');
+    badNSEC.add_rr_from_parts('example.test.', 60, 'IN', 'NSEC', '');
 
     it.each([
         ['no zones', []],

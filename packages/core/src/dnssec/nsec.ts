@@ -37,9 +37,9 @@ export class DNSRR_NSEC extends ResourceRecordHandler {
 
     constructor(rr: ResourceRecord | null, value: string) {
         super(rr);
-        // Parse: "{next_domain} {type1} [type2] ..."
+        // Parse: "{next_domain} [type1] [type2] ..."
         const parts = split_fields(value);
-        if (parts.length < 2) throw new DNSZonePresentationFormatError("NSEC: Presentation format error: " + value);
+        if (parts.length < 1) throw new DNSZonePresentationFormatError("NSEC: Presentation format error: " + value);
 
         this.next_domain = parts[0];
         this.covered_types = [];
@@ -47,7 +47,9 @@ export class DNSRR_NSEC extends ResourceRecordHandler {
             try {
                 this.covered_types.push(StringToRRType(parts[i]));
             } catch (_) {
-                // Ignore unknown types.
+                // Ignore unknown types. The bitmap, which the signature
+                // covers, is without them too, so an NSEC that has more
+                // types than were read does not verify.
             }
         }
         this.covered_types.sort((a, b) => a - b);

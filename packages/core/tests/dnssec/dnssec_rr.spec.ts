@@ -3,6 +3,8 @@
 import { DNSKey, RRSig, DNSRR_DS, DNSRR_NSEC, DNSRR_NSEC3 } from "../../src/dnssec/dnssec_rr";
 import { ResourceRecord } from "../../src/zone/dns_zone";
 import { WireBuilder } from "../../src/wire/dns_wire_util";
+import { rdata_to_string } from "../../src/wire/rdata_decoder";
+import { DNSZonePresentationFormatError } from "../../src/dns_exception";
 
 describe("DNSKey", () => {
     // Example DNSKEY from RFC4034 style
@@ -273,6 +275,37 @@ describe("DNSRR_NSEC", () => {
         expect(nsec.covers_type(46)).toBe(true);   // RRSIG
         expect(nsec.covers_type(47)).toBe(true);   // NSEC
         expect(nsec.covers_type(28)).toBe(false);  // AAAA not covered
+    });
+
+    // As dnsdata-go and dnsdata-rs read it. RFC 4034 §4.1.2 has no zone
+    // publish one, but one that is signed says what it says.
+    it("reads one without types", () => {
+        const nsec = new DNSRR_NSEC(null, "host.example.com.");
+        expect([nsec.next_domain, nsec.covered_types, nsec.type_bitmap.length]).toEqual(["host.example.com.", [], 0]);
+        const wb = new WireBuilder();
+        nsec.get_wire_body(wb);
+        const rdata = wb.build().subarray(2);
+        expect(rdata_to_string(rdata, 47, rdata, 0)).toBe("host.example.com.");
+    });
+
+    it("does not read an empty value", () => {
+        for (const value of ["", " ", "\t"]) {
+            expect(() => new DNSRR_NSEC(null, value)).toThrow(DNSZonePresentationFormatError);
+        }
+    });
+
+    // A type whose name is not read is left out of the bitmap. None is lost
+    // on the way from the wire: a type without a name is TYPE<n>.
+    it("has every type that the bitmap received has", () => {
+        const next = Uint8Array.of(1, 0x62, 0); // b.
+        const lost: number[] = [];
+        for (let type = 0; type <= 0xffff; type++) {
+            const bitmap = DNSRR_NSEC.encode_type_bitmap([type]);
+            const rdata = Uint8Array.of(...next, ...bitmap);
+            const nsec = new DNSRR_NSEC(null, rdata_to_string(rdata, 47, rdata, 0));
+            if (nsec.covered_types.length !== 1 || !nsec.covers_type(type)) lost.push(type);
+        }
+        expect(lost).toEqual([]);
     });
 
     it("encodes and decodes type bitmap correctly", () => {
