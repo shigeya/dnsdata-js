@@ -69,6 +69,12 @@ version?" question answerable at a glance.
 - A DS with a SHA-1 digest is ignored where the delegation has one with a
   SHA-256 digest and a supported algorithm (RFC 4509 §3) (dnsdata-go UF-031).
   A zone whose keys match the SHA-1 one only is Bogus (`ds-mismatch`).
+- In records given as text, some letters outside ASCII were read as ASCII ones:
+  in the hashes of an NSEC3 (U+0131 as "I", U+00DF as "SS" and others), in the
+  names of SvcParamKeys (U+212A as "k") and in `CLASS<n>` (U+017F as "S")
+  (dnsdata-go UF-035). Such a record is now malformed. No forged data could be
+  made to verify that way, and records read off the wire do not have these
+  letters.
 - Documentation: `SigCheck` said that a KSK's RRSIG over the DNSKEY RRset
   counts as verified once the KSK matches its DS. Since v0.9.1 its
   signature has to verify as well.

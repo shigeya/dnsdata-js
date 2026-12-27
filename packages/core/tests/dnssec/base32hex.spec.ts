@@ -5,7 +5,7 @@ import { DNSRR_NSEC3, owner_hash_from_name } from '../../src/dnssec/nsec3';
 
 function bit_by_bit(input: string): Uint8Array {
     const alphabet = '0123456789ABCDEFGHIJKLMNOPQRSTUV';
-    const cleaned = input.toUpperCase().replace(/=+$/, '');
+    const cleaned = input.replace(/[a-z]/g, (c) => c.toUpperCase()).replace(/=+$/, '');
     const bits: number[] = [];
     for (const c of cleaned) {
         const val = alphabet.indexOf(c);

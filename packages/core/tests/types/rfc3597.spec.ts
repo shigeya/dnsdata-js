@@ -44,6 +44,11 @@ describe("StringToRRClass generic", () => {
         expect(StringToRRClass(input)).toBe(want);
     });
 
+    // U+017F has the upper case S, and is not one of ASCII.
+    it.each(["CLA\u017fS1", "cla\u017f\u017f1"])("rejects %s", (input) => {
+        expect(() => StringToRRClass(input)).toThrow(UnknownRRClassError);
+    });
+
     it("rejects CLASS70000", () => {
         expect(() => StringToRRClass("CLASS70000")).toThrow(UnknownRRClassError);
     });

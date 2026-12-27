@@ -12,6 +12,7 @@
 
 import { WireBuilder } from '../../wire/dns_wire_util';
 import { domain_name2wire_preserve_case, parse_domain_name } from '../../wire/dns_wire';
+import { ascii_lower } from '../../wire/canonical_name';
 import { parse_uint } from '../../wire/uint';
 import { ResourceRecord, ResourceRecordHandler } from '../dns_zone';
 import { DNSZonePresentationFormatError, DNSZoneRDataFormatError } from '../../dns_exception';
@@ -42,7 +43,7 @@ export interface SvcbFields {
 
 // RFC 9460 §2.2: Parse a SvcParamKey from presentation format
 function parseSvcParamKey(keyStr: string): number {
-    const lower = keyStr.toLowerCase();
+    const lower = ascii_lower(keyStr);
     if (lower in SVCPARAM_KEY_MAP) {
         return SVCPARAM_KEY_MAP[lower];
     }

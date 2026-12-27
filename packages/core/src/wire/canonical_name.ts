@@ -14,6 +14,7 @@ import { is_fully_qualified, split_labels } from './escape';
 // empty labels: its own canonical spelling.
 const PLAIN_NAME = /^(?:[!-\-/-@[\]-~]{1,63}\.)+$/;
 const MAX_PLAIN_LENGTH = 254;
+const PRINTABLE_ASCII = /^[ -~]*$/;
 
 const ROOT = '.';
 const ROOT_WIRE = new Uint8Array([0]);
@@ -51,4 +52,11 @@ export function canonical_labels(name: string): string[] {
 // code unit as it is.
 export function ascii_lower(s: string): string {
     return s.replace(/[A-Z]/g, (c) => c.toLowerCase());
+}
+
+// ascii_upper upper-cases the ASCII letters of s and leaves every other
+// code unit as it is.
+export function ascii_upper(s: string): string {
+    // toUpperCase, much the faster, does just that where all of s is ASCII.
+    return PRINTABLE_ASCII.test(s) ? s.toUpperCase() : s.replace(/[a-z]/g, (c) => c.toUpperCase());
 }

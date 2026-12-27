@@ -3,7 +3,7 @@
 
 import * as crypto from 'crypto';
 import { WireBuilder } from '../wire/dns_wire_util';
-import { canonical_name } from '../wire/canonical_name';
+import { ascii_upper, canonical_name } from '../wire/canonical_name';
 import { domain_name2wire } from '../wire/dns_wire';
 import { parse_uint } from '../wire/uint';
 import { StringToRRType } from '../types/dns_type_table';
@@ -215,9 +215,10 @@ function read_salt(text: string, type: string): Uint8Array {
     return salt;
 }
 
-// Base32hex decode (RFC 4648, used by NSEC3).
+// Base32hex decode (RFC 4648, used by NSEC3). Only ASCII letters have two
+// cases: toUpperCase also takes U+0131 to "I" and U+00DF to "SS".
 function base32hex_decode(input: string): Uint8Array {
-    const text = input.toUpperCase();
+    const text = ascii_upper(input);
     let end = text.length;
     while (end > 0 && text[end - 1] === '=') end--;
 

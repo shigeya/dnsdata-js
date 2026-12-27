@@ -6,6 +6,7 @@ import {
     UnknownRRTypeError,
     UnknownRRClassError,
 } from '../dns_exception';
+import { ascii_upper } from '../wire/canonical_name';
 import { read_uint } from '../wire/uint';
 
 type ns_opcode = number;
@@ -200,7 +201,7 @@ const GENERIC_CLASS_PREFIX = 'CLASS';
 // anything else, including signs, whitespace and out-of-range values.
 function parse_generic_mnemonic(str: string, prefix: string): number | null {
     if (str.length <= prefix.length) return null;
-    if (str.slice(0, prefix.length).toUpperCase() !== prefix) return null;
+    if (ascii_upper(str.slice(0, prefix.length)) !== prefix) return null;
     return read_uint(str.slice(prefix.length), 16);
 }
 
