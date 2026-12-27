@@ -7,11 +7,15 @@ import { DNSKey, RRSig } from '../../src/dnssec/dnssec_rr';
 import { DNSSecZone, KeyVerifyMode } from '../../src/dnssec/dnssec_zone';
 import { register_dnssec_handlers_into } from '../../src/dnssec/handlers';
 import { SigStatus, verify_with_any } from '../../src/dnssec/sigcheck';
-import { MAX_VERIFIED_SIGNATURES, VerifiedSignatures, name_of_signature } from '../../src/dnssec/verified_signatures';
+import {
+    MAX_VERIFIED_SIGNATURES, VerifiedSignatures, name_of_signature, verify_with,
+} from '../../src/dnssec/verified_signatures';
 import { StringToRRType } from '../../src/types/dns_type_table';
+import { ResourceRecord } from '../../src/zone/dns_zone';
 import { Registry } from '../../src/zone/registry';
 
 const TYPE_A = StringToRRType('A');
+const TYPE_DNSKEY = StringToRRType('DNSKEY');
 
 // SignedData is data with a signature over it under key.
 interface SignedData {
@@ -47,7 +51,7 @@ const signed = (key: DNSKey, text: string): SignedData => {
     const data = new Uint8Array(Buffer.from(text));
     return { key, data, signature: key.sign(data) };
 };
-const verify = (v: VerifiedSignatures, d: SignedData): boolean => v.verify_with(d.data, d.signature)(d.key);
+const verify = (v: VerifiedSignatures, d: SignedData): boolean => verify_with(v, d.data, d.signature)(d.key);
 const other_key = (algorithm: number, data: Uint8Array): DNSKey => new DNSKey(null, 256, 3, algorithm, data);
 const digest_of = (data: Uint8Array): Uint8Array => crypto.createHash('sha256').update(data).digest();
 
@@ -110,6 +114,37 @@ describe('VerifiedSignatures', () => {
         const long = { algorithm: 0, key_data: Uint8Array.of(1, ...digest) };
         const short = { algorithm: 0, key_data: Uint8Array.of(1) };
         expect(name_of_signature(long, digest, new Uint8Array(0))).not.toBe(name_of_signature(short, digest, digest));
+        // The octets of the two are the same but for the length of the key.
+        const other = digest_of(Uint8Array.of(1));
+        const signature = Uint8Array.of(...other, 0, 0, 0, 1, 9);
+        const longer = { algorithm: 0, key_data: Uint8Array.of(1, ...digest, 0, 0, 0, signature.length) };
+        expect(name_of_signature(short, digest, signature)).not.toBe(name_of_signature(longer, other, Uint8Array.of(9)));
+    });
+
+    // The largest signature is that of an RSA key of 4096 bits, and the
+    // largest key one whose exponent has 4096 bits too. For larger ones
+    // nothing is looked up or remembered.
+    it.each([[1027, 512, true], [1028, 512, false], [1027, 513, false]])(
+        'uses a signature held with a key of %d octets and a signature of %d: %s', (key_octets, signature_octets, want) => {
+            const d = { key: other_key(15, new Uint8Array(key_octets)), data: Uint8Array.of(1), signature: new Uint8Array(signature_octets) };
+            const v = new VerifiedSignatures();
+            expect(() => verify(v, d)).toThrow();
+            v['names'].add(name_of_signature(d.key, digest_of(d.data), d.signature));
+            if (want) expect(verify(v, d)).toBe(true);
+            else expect(() => verify(v, d)).toThrow();
+        });
+
+    // Zeros before the exponent give another form of the same RSA key.
+    it.each([[1027, 1, 1], [1028, 0, 2]])('with an RSA key of %d octets remembers %d', (octets, size, times) => {
+        const d = signed(key_of(8), 'data');
+        const exponent = d.key.key_data.slice(1, 1 + d.key.key_data[0]);
+        const modulus = d.key.key_data.slice(1 + exponent.length);
+        const exponent_octets = octets - 3 - modulus.length;
+        const key = other_key(8, Uint8Array.of(0, exponent_octets >> 8, exponent_octets & 0xff,
+            ...new Uint8Array(exponent_octets - exponent.length), ...exponent, ...modulus));
+        const v = new VerifiedSignatures();
+        expect([verify(v, { ...d, key }), verify(v, { ...d, key })]).toEqual([true, true]);
+        expect([key.key_data.length, v.size, computed.mock.calls.length]).toEqual([octets, size, times]);
     });
 
     it('does not remember what fails, which has the same outcome again', () => {
@@ -123,7 +158,7 @@ describe('VerifiedSignatures', () => {
         for (const [what, d, status, throws] of cases) {
             const v = new VerifiedSignatures();
             for (let i = 0; i < 2; i++) {
-                const got = verify_with_any([d.key], v.verify_with(d.data, d.signature));
+                const got = verify_with_any([d.key], verify_with(v, d.data, d.signature));
                 expect([what, got.status, got.error !== undefined, v.size]).toEqual([what, status, throws, 0]);
                 if (status === SigStatus.UnsupportedAlgorithm) expect(got.error).toBeInstanceOf(DNSSecUnsupportedAlgorithmError);
             }
@@ -137,8 +172,8 @@ describe('VerifiedSignatures', () => {
         const [malformed, other] = [other_key(13, Uint8Array.of(1)), key_of(13)];
         const v = new VerifiedSignatures();
         for (let i = 0; i < 2; i++) {
-            expect(verify_with_any([malformed, other, d.key], v.verify_with(d.data, d.signature))).toEqual({ status: SigStatus.Verified });
-            const without = verify_with_any([malformed, other], v.verify_with(d.data, d.signature));
+            expect(verify_with_any([malformed, other, d.key], verify_with(v, d.data, d.signature))).toEqual({ status: SigStatus.Verified });
+            const without = verify_with_any([malformed, other], verify_with(v, d.data, d.signature));
             expect([without.status, without.error?.message]).toEqual([SigStatus.Invalid, expect.stringContaining('ECDSA key length')]);
         }
     });
@@ -164,18 +199,27 @@ describe('DNSSecZone with VerifiedSignatures', () => {
     const APEX = 'example.';
     const at = (seconds: number) => (): Date => new Date(seconds * 1000);
 
-    // signed_a is a zone of an A record, its RRSIG by key, valid from 1000 to
-    // 2000, and the DNSKEY of key with the given flags and protocol.
-    function signed_a(key: DNSKey, flags = 256, protocol = 3): { zone: DNSSecZone; sig: RRSig } {
+    type MakeKey = (rr: ResourceRecord, value: string) => DNSKey;
+    const plain: MakeKey = (rr, value) => new DNSKey(rr, value);
+
+    // registry_of is a registry whose DNSKEYs make_key makes.
+    function registry_of(make_key: MakeKey): Registry {
         const registry = new Registry();
         register_dnssec_handlers_into(registry);
+        registry.register(TYPE_DNSKEY, make_key);
+        return registry;
+    }
+
+    // signed_a is a zone of an A record at owner, its RRSIG by key, valid from
+    // 1000 to 2000, and the DNSKEY of key with the given flags and protocol.
+    function signed_a(key: DNSKey, flags = 256, protocol = 3, owner = OWNER): { zone: DNSSecZone; sig: RRSig } {
         const zone = new DNSSecZone();
-        zone.set_registry(registry);
-        zone.add_rr_from_parts(OWNER, 300, 'IN', 'A', '192.0.2.1');
+        zone.set_registry(registry_of(plain));
+        zone.add_rr_from_parts(owner, 300, 'IN', 'A', '192.0.2.1');
         const unsigned = `A ${key.algorithm} 2 300 2000 1000 ${key.key_tag} ${APEX}`;
-        const target = zone.create_digest_target(new RRSig(null, `${unsigned} AA==`), OWNER, TYPE_A);
+        const target = zone.create_digest_target(new RRSig(null, `${unsigned} AA==`), owner, TYPE_A);
         if (target === null) throw new Error('nothing to sign');
-        const rr = zone.add_rr_from_parts(OWNER, 300, 'IN', 'RRSIG',
+        const rr = zone.add_rr_from_parts(owner, 300, 'IN', 'RRSIG',
             `${unsigned} ${Buffer.from(key.sign(target)).toString('base64')}`);
         zone.add_rr_from_parts(APEX, 300, 'IN', 'DNSKEY',
             `${flags} ${protocol} ${key.algorithm} ${Buffer.from(key.key_data).toString('base64')}`);
@@ -198,9 +242,84 @@ describe('DNSSecZone with VerifiedSignatures', () => {
         const target = other.create_digest_target(sig, OWNER, TYPE_A);
         if (published === undefined || target === null) throw new Error('not the key tag of the zone key');
         computed.mockClear();
-        expect(v.verify_with(target, sig.signature)(published)).toBe(true);
+        expect(verify_with(v, target, sig.signature)(published)).toBe(true);
         expect(computed).not.toHaveBeenCalled(); // it is the signature remembered
         expect(other.check_rrsig(OWNER, TYPE_A, sig).status).toBe(SigStatus.NoMatchingKey);
+    });
+
+    // A signature that verifies, by the key of a zone that does not have the
+    // name, is rejected with the signature remembered too.
+    it('checks the signer each time', () => {
+        const owner = 'www.other.';
+        const key = key_of(13);
+        const { zone, sig } = signed_a(key, 256, 3, owner);
+        const target = zone.create_digest_target(sig, owner, TYPE_A);
+        if (target === null) throw new Error('nothing to verify');
+        const v = new VerifiedSignatures();
+        expect([verify_with(v, target, sig.signature)(key), v.size]).toEqual([true, 1]);
+        zone.set_verified_signatures(v);
+        expect(zone.check_rrsig(owner, TYPE_A, sig).status).toBe(SigStatus.Invalid);
+    });
+
+    // A registry can give keys with a computation of their own. It is made
+    // each time, and what it finds is not remembered.
+    describe('and keys with a computation of their own', () => {
+        const signer = key_of(15);
+        // Ways to make a key that accepts the signatures of another one.
+        const keys_like = (accepts: DNSKey): Array<readonly [string, MakeKey]> => {
+            const verify = (data: Uint8Array, signature: Uint8Array): boolean => accepts.verify(data, signature);
+            const get_public_key = (): crypto.KeyObject => accepts.get_public_key();
+            class WithVerify extends DNSKey {
+                verify(data: Uint8Array, signature: Uint8Array): boolean { return accepts.verify(data, signature); }
+            }
+            class WithPublicKey extends DNSKey {
+                get_public_key(): crypto.KeyObject { return accepts.get_public_key(); }
+            }
+            class WithPublicKeySet extends DNSKey {
+                constructor(rr: ResourceRecord, value: string) {
+                    super(rr, value);
+                    this['_public_key'] = accepts.get_public_key();
+                }
+            }
+            return [
+                ['a verify', (rr, value) => new WithVerify(rr, value)],
+                ['a get_public_key', (rr, value) => new WithPublicKey(rr, value)],
+                ['the public key set', (rr, value) => new WithPublicKeySet(rr, value)],
+                ['a verify on the key', (rr, value) => Object.assign(plain(rr, value), { verify })],
+                ['a get_public_key on the key', (rr, value) => Object.assign(plain(rr, value), { get_public_key })],
+            ];
+        };
+
+        // The published key is another one than the signer's: with a plain
+        // key the signature does not verify.
+        it.each(keys_like(signer))('%s: does not take what it accepts for a signature that verifies', (_, make_key) => {
+            const published = key_of(15);
+            const zone = new DNSSecZone();
+            zone.add_rr_from_parts(OWNER, 300, 'IN', 'A', '192.0.2.1');
+            zone.add_rr_from_parts(APEX, 300, 'IN', 'DNSKEY',
+                `256 3 15 ${Buffer.from(published.key_data).toString('base64')}`);
+            const unsigned = `A 15 2 300 2000 1000 ${published.key_tag} ${APEX}`;
+            const target = zone.create_digest_target(new RRSig(null, `${unsigned} AA==`), OWNER, TYPE_A);
+            if (target === null) throw new Error('nothing to sign');
+            const sig = new RRSig(null, `${unsigned} ${Buffer.from(signer.sign(target)).toString('base64')}`);
+            const v = new VerifiedSignatures();
+            zone.set_verified_signatures(v);
+            const status_with = (make: MakeKey): SigStatus => {
+                zone.set_registry(registry_of(make));
+                return zone.check_rrsig(OWNER, TYPE_A, sig).status;
+            };
+            expect([make_key, plain].map(status_with)).toEqual([SigStatus.Verified, SigStatus.Invalid]);
+            expect(v.size).toBe(0);
+        });
+
+        it.each(keys_like(key_of(15)))('%s: is asked with the signature remembered', (_, make_key) => {
+            const { zone, sig } = signed_a(signer);
+            const v = new VerifiedSignatures();
+            zone.set_verified_signatures(v);
+            expect([zone.check_rrsig(OWNER, TYPE_A, sig).status, v.size]).toEqual([SigStatus.Verified, 1]);
+            zone.set_registry(registry_of(make_key));
+            expect(zone.check_rrsig(OWNER, TYPE_A, sig).status).toBe(SigStatus.Invalid);
+        });
     });
 
     it('makes the other checks each time', () => {
@@ -223,9 +342,24 @@ describe('DNSSecZone with VerifiedSignatures', () => {
 
     it('computes every signature with none set', () => {
         const { zone, sig } = signed_a(key_of(15));
-        for (const _ of [1, 2]) expect(zone.check_rrsig(OWNER, TYPE_A, sig).status).toBe(SigStatus.Verified);
-        zone.set_verified_signatures(null);
-        expect(zone.check_rrsig(OWNER, TYPE_A, sig).status).toBe(SigStatus.Verified);
-        expect(computed).toHaveBeenCalledTimes(3);
+        const computed_with = (set: () => void): number => {
+            set();
+            computed.mockClear();
+            for (const _ of [1, 2]) expect(zone.check_rrsig(OWNER, TYPE_A, sig).status).toBe(SigStatus.Verified);
+            return computed.mock.calls.length;
+        };
+        expect(computed_with(() => undefined)).toBe(2);
+        for (const none of [null, undefined as unknown as null]) {
+            expect(computed_with(() => zone.set_verified_signatures(new VerifiedSignatures()))).toBe(1);
+            expect(computed_with(() => zone.set_verified_signatures(none))).toBe(2);
+        }
+    });
+
+    it('takes nothing else', () => {
+        const { zone, sig } = signed_a(key_of(15));
+        for (const other of [{}, { names: { has: () => true } }, new Set()]) {
+            expect(() => zone.set_verified_signatures(other as unknown as VerifiedSignatures)).toThrow(TypeError);
+        }
+        expect([zone.check_rrsig(OWNER, TYPE_A, sig).status, computed.mock.calls.length]).toEqual([SigStatus.Verified, 1]);
     });
 });

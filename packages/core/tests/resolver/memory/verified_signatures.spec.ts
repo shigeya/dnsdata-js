@@ -12,7 +12,7 @@ import { ReasonCode } from '../../../src/verifier/reason';
 import { Verdict } from '../../../src/verifier/verdict';
 import { Verifier, VerifierOptions } from '../../../src/verifier/verifier';
 import { ResourceRecord } from '../../../src/zone/dns_zone';
-import { DENIAL_KINDS, MODES, T } from './denial_helpers';
+import { DENIAL_KINDS, MODES, NSEC3_KIND, T } from './denial_helpers';
 import { Hierarchy, VERDICT_CASES, expiration, fixedKey, inception, newAuthority, now, readZone, sign } from './helpers';
 import { MAX_SIG_CHECKS, appending, build_go_hierarchy, expect_beyond_limit, limit_verifier, replacing } from './limit_helpers';
 import { Edit, Edits, record, signed_by } from './record_helpers';
@@ -38,9 +38,17 @@ const QUESTIONS: readonly Question[] = [
     ...VERDICT_CASES.map(([, qname, qtype]) => [qname, qtype] as const),
 ];
 
+// changed_value is value with other figures, or another first letter when it
+// has no 1, or a name when it has neither (the root).
+function changed_value(value: string): string {
+    if (value.includes('1')) return value.replace(/1/g, '2');
+    if (!/[a-z]/i.test(value)) return 'changed.';
+    return value.replace(/[a-z]/i, (letter) => (letter.toLowerCase() === 'a' ? 'b' : 'a'));
+}
+
 function changed(rr: ResourceRecord): ResourceRecord {
     const type = RRTypeName(rr.type);
-    if (type !== 'RRSIG') return new ResourceRecord(rr.label, rr.ttl, 'IN', type, rr.value.replace(/1/g, '2'));
+    if (type !== 'RRSIG') return new ResourceRecord(rr.label, rr.ttl, 'IN', type, changed_value(rr.value));
     const fields = rr.value.split(' ');
     const signature = Buffer.from(fields[fields.length - 1], 'base64').map((octet, i) => (i === 5 ? octet ^ 1 : octet));
     return new ResourceRecord(rr.label, rr.ttl, 'IN', type,
@@ -48,7 +56,7 @@ function changed(rr: ResourceRecord): ResourceRecord {
 }
 
 // tamperings are edits of an answer of n records: each record left out, and
-// each changed, a signature in one bit and any other in its figures.
+// each changed, a signature in one bit and any other as changed_value does.
 function tamperings(n: number): Array<readonly [string, Edit]> {
     return Array.from({ length: n }, (_, i) => i).flatMap((i) => [
         [`record ${i} left out`, (records: ResourceRecord[]) => records.filter((__, j) => j !== i)] as const,
@@ -80,6 +88,7 @@ describe.each(DENIAL_KINDS)('the results are those without it, $name', ({ nsec3 
         for (const q of QUESTIONS) {
             for (const [name, type] of [[q[0], RRTypeName(q[1])], ['example.test.', 'DS'], ['example.test.', 'DNSKEY'], ['.', 'DNSKEY']]) {
                 const { records } = await auth.query(name, T(type));
+                expect(records.filter((rr) => changed(rr).value === rr.value)).toEqual([]);
                 for (const [what, edit] of tamperings(records.length)) {
                     for (const mode of MODES) await compare(`${mode}, ${name} ${type} ${what}`, [[name, type, edit]], mode, q);
                 }
@@ -95,21 +104,25 @@ describe.each(MODES)('signatures remembered, cutDiscovery %s', (mode) => {
     // Each signature that a validation needs is remembered, those of every
     // zone, and none is computed by the same validation again.
     it.each([
-        ['the DNSKEYs of three zones, two DS, and the answer', WWW, 6],
-        ['and the SOA and two NSEC for the answer', 'nope.example.test.', 8],
-        ['and an NSEC beside the answer', 'x.wild.example.test.', 7],
-    ])('%s', async (_, qname, want) => {
+        ['the DNSKEYs of three zones, two DS, and the answer', h, WWW, 6],
+        ['and the CNAME, and the A record of the target', h, 'alias.example.test.', 7],
+        ['and the SOA and two NSEC for the answer', h, 'nope.example.test.', 8],
+        ['and the SOA and three NSEC3', build_go_hierarchy(NSEC3_KIND.nsec3), 'nope.example.test.', 9],
+        ['and an NSEC beside the answer', h, 'x.wild.example.test.', 7],
+    ])('%s', async (_, hierarchy, qname, want) => {
         const verifiedSignatures = new VerifiedSignatures();
         const run = async (name: string): Promise<number[]> => {
             computed.mockClear();
             // A new Verifier each time: what is remembered is not in it.
-            await result_text(limit_verifier(h, [], mode, { verifiedSignatures }), [name, T('A')]);
+            await result_text(limit_verifier(hierarchy, [], mode, { verifiedSignatures }), [name, T('A')]);
             return [verifiedSignatures.size, computed.mock.calls.length];
         };
         expect(await run(qname)).toEqual([want, want]);
         expect(await run(qname)).toEqual([want, 0]);
-        // Another name of the zone has one signature of its own.
-        expect(await run('ns1.example.test.')).toEqual([want + 1, 1]);
+        // Another name of the zone has one signature of its own, and that of
+        // its NSEC3 when its DS is asked for.
+        const own = hierarchy !== h && mode === 'label' ? 2 : 1;
+        expect(await run('ns1.example.test.')).toEqual([want + own, own]);
     });
 
     it('are held to the clock at each validation', async () => {

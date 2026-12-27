@@ -12,7 +12,7 @@ import { DNSZoneRDataFormatError } from '../dns_exception';
 import { DNSKey, RRSig, DNSRR_DS } from './dnssec_rr';
 import { equal_canonical_names, label_count, last_n_labels, signer_contains, wildcard_at } from './dnssec_util';
 import { SigResult, SigStatus, as_error, rrset_verified, signs_zone_data, verify_with_any } from './sigcheck';
-import type { VerifiedSignatures } from './verified_signatures';
+import { VerifiedSignatures, verify_with } from './verified_signatures';
 // As of P8, RR handler registration is opt-in via registerAllHandlers()
 // (or the per-pkg register_dnssec_handlers / register_legacy_handlers
 // functions). Importing this file no longer triggers any registration.
@@ -110,10 +110,14 @@ export class DNSSecZone extends Zone {
     // set_verified_signatures makes the zone's RRSIG checks remember in
     // verified the signatures that verify, and skip the public-key
     // computation for those it holds already. The outcomes are the same as
-    // without it. With null (the default) every signature is computed.
-    // Ports dnsdata-go `Zone.SetVerifiedSignatures`.
+    // without it. With null (the default), or undefined, every signature
+    // is computed. Any other value that is not a VerifiedSignatures throws
+    // a TypeError. Ports dnsdata-go `Zone.SetVerifiedSignatures`.
     set_verified_signatures(verified: VerifiedSignatures | null): void {
-        this._verified = verified;
+        if (verified != null && !(verified instanceof VerifiedSignatures)) {
+            throw new TypeError('set_verified_signatures: not a VerifiedSignatures');
+        }
+        this._verified = verified ?? null;
     }
 
     // validity_status places the zone's clock against rrsig's window
@@ -265,12 +269,7 @@ export class DNSSecZone extends Zone {
             return { rrsig, status: SigStatus.Invalid, error: as_error(e) };
         }
         if (!digest_target) return { rrsig, status: SigStatus.Invalid };
-        return { rrsig, ...verify_with_any(keys, this.verify_with(digest_target, rrsig.signature)) };
-    }
-
-    // verify_with returns what verifies signature over data under a key.
-    private verify_with(data: Uint8Array, signature: Uint8Array): (key: DNSKey) => boolean {
-        return this._verified?.verify_with(data, signature) ?? ((key) => key.verify(data, signature));
+        return { rrsig, ...verify_with_any(keys, verify_with(this._verified, digest_target, rrsig.signature)) };
     }
 
     // check_rrset checks every RRSIG over (name, type), optionally

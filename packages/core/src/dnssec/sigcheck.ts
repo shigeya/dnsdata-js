@@ -78,8 +78,8 @@ export function signs_zone_data(key: DNSKey): boolean {
 }
 
 // verify_with_any checks a signature under each key in turn with verify
-// (DNSKey.verify, or VerifiedSignatures.verify_with): Verified as soon as
-// one verifies, otherwise the status and error of the first key.
+// (verify_with of verified_signatures.ts): Verified as soon as one
+// verifies, otherwise the status and error of the first key.
 export function verify_with_any(keys: readonly DNSKey[], verify: (key: DNSKey) => boolean): SigVerdict {
     let first: SigVerdict = { status: SigStatus.Invalid };
     for (let i = 0; i < keys.length; i++) {

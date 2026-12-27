@@ -8,6 +8,7 @@ describe('@dnsdata/core entry point', () => {
         'Verifier',
         'Verdict',
         'MemoryCache',
+        'VerifiedSignatures',
         'VerifierError',
         'VerifierConfigError',
         'VerifierInvalidQNameError',
