@@ -21,6 +21,12 @@ const TYPE_NSEC3 = StringToRRType('NSEC3');
 // The largest NSEC3 Flags value defined: Opt-Out alone.
 const MAX_NSEC3_FLAGS = 1;
 
+// The largest Iterations value of an NSEC3 that is used in a proof. Each
+// hash of a name costs that many rounds, and names are hashed before a
+// signature is checked, so a response must not choose it freely (RFC 9276
+// §3.2; zones should use 0, §3.1).
+const MAX_NSEC3_ITERATIONS = 50;
+
 // The range of QTYPEs and Meta-TYPEs (RFC 6895 §3.1).
 const FIRST_META_TYPE = 128;
 const LAST_META_TYPE = 255;
@@ -47,7 +53,8 @@ export function nsec_candidates(z: DNSSecZone): NsecCandidate[] {
 // nsec3_candidates pairs each NSEC3 handler in z with its owner name
 // and pre-decoded owner-hash bytes. Records whose owner cannot be
 // base32hex-decoded are silently skipped (they cannot participate in
-// proofs anyway), and so are those with an unknown flag (RFC 5155 §8.2).
+// proofs anyway), and so are those with an unknown flag (RFC 5155 §8.2)
+// or more iterations than MAX_NSEC3_ITERATIONS.
 export interface Nsec3Candidate {
     owner:     string;
     ownerHash: Uint8Array;
@@ -59,7 +66,7 @@ export function nsec3_candidates(z: DNSSecZone): Nsec3Candidate[] {
     for (const rr of z.all_records()) {
         if (rr.type !== TYPE_NSEC3) continue;
         const h = z.handler(rr);
-        if (!(h instanceof DNSRR_NSEC3) || h.flags > MAX_NSEC3_FLAGS) continue;
+        if (!(h instanceof DNSRR_NSEC3) || h.flags > MAX_NSEC3_FLAGS || h.iterations > MAX_NSEC3_ITERATIONS) continue;
         let hash: Uint8Array;
         try { hash = owner_hash_from_name(rr.label); }
         catch { continue; }

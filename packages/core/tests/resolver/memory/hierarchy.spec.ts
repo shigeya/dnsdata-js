@@ -18,6 +18,8 @@ import {
 const T = (name: string): number => StringToRRType(name);
 const RCODE_SERVFAIL = 2;
 const MS_PER_DAY = 24 * 3600 * 1000;
+// The largest NSEC3 iteration count the verifier uses.
+const MAX_ITERATIONS = 50;
 
 // Cases whose verdict is Insecure under NSEC3 opt-out: every NSEC3 has
 // the flag, so a name whose next closer name is only covered may be an
@@ -52,6 +54,7 @@ describe.each([
     ['NSEC', undefined, []],
     ['NSEC3 RFC 9276', {}, []],
     ['NSEC3 salt+iterations', { iterations: 3, salt: new Uint8Array([0xab, 0xcd]) }, []],
+    ['NSEC3 at the limit of iterations', { iterations: MAX_ITERATIONS }, []],
     ['NSEC3 opt-out', { optOut: true }, OPT_OUT_INSECURE],
 ] as [string, signer.NSEC3Options | undefined, string[]][])(
     'memory authority: private-root hierarchy verdicts, %s', (_chain, nsec3, insecure) => {
@@ -65,6 +68,25 @@ describe.each([
             expect_insecure_code(res);
         });
     });
+
+// Above the limit an NSEC3 proves nothing: what needs a denial is not
+// Secure and not Insecure, and an answer that needs none stays Secure.
+// Ports dnsdata-go `resolver/memory/nsec3_iterations_test.go`.
+describe.each([MAX_ITERATIONS + 1, 1000])('memory authority: %d NSEC3 iterations', (iterations) => {
+    const h = buildHierarchy({ iterations });
+    const v = newVerifier(h, newAuthority(h, h.leaf), now);
+
+    it.each([
+        ['positive answer', 'www.example.test.', 'A', Verdict.Secure],
+        ['CNAME followed', 'alias.example.test.', 'A', Verdict.Secure],
+        ['name does not exist', 'nope.example.test.', 'A', Verdict.Indeterminate],
+        ['type does not exist', 'www.example.test.', 'MX', Verdict.Indeterminate],
+        ['wildcard expansion', 'x.wild.example.test.', 'A', Verdict.Bogus],
+        ['unsigned delegation', 'www.insecure.test.', 'A', Verdict.Indeterminate],
+    ])('%s', async (_name, qname, type, want) => {
+        expect((await v.validate(qname, T(type))).verdict).toBe(want);
+    });
+});
 
 describe('memory authority: private-root hierarchy records', () => {
     const h = buildHierarchy();
