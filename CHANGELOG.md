@@ -12,6 +12,27 @@ co-developed under the model described in
 "is your TS verifier as featureful as the Go one of the same
 version?" question answerable at a glance.
 
+## [Unreleased]
+
+### Added
+
+- **Signatures that verified can be remembered across `validate()` calls**
+  (dnsdata-go UP-027), for validating a number of names one after another.
+  Each chain is walked from the root, so the signatures of the root and the
+  top-level domains were computed again for every name. Create a
+  `VerifiedSignatures`, give it to the verifiers
+  (`VerifierOptions.verifiedSignatures`) or to a `DNSSecZone`
+  (`set_verified_signatures`), and drop it when the names are done. The
+  public-key computation for a signature it holds is skipped, and nothing
+  else: validity windows, signers, keys and DS records are checked each time,
+  and the signature counts toward the limit on signature checks. A `Result`
+  is therefore the same with and without it, whatever was validated before.
+  It holds signatures that verified only, at most 4,096. One of more than 512
+  octets, or by a key of more than 1,027, the most that DNSSEC allows, is
+  computed each time, with the same outcome; so is one under a key of a class
+  derived from `DNSKey`, which a registry can give. Without the option
+  nothing changes.
+
 ## [0.22.0] — 2026-12-27
 
 A security release, together with dnsdata-go and dnsdata-rs: DNS responses

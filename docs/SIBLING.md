@@ -81,6 +81,7 @@ mechanical. TS paths are relative to `packages/core/src/`:
 | `dnssec/crypto.go`                        | `dnssec/crypto.ts`                   | Signature verification |
 | `dnssec/handlers.go`                      | `dnssec/handlers.ts`                 | DNSSEC handler registration |
 | `dnssec/sigcheck.go`                      | `dnssec/sigcheck.ts`                 | `SigStatus`, `SigResult`, `rrset_verified` behind `DNSSecZone.check_rrsig` / `check_rrset` |
+| `dnssec/verified_signatures.go`           | `dnssec/verified_signatures.ts`      | `VerifiedSignatures`: signatures that verified, remembered across validations (UP-027) |
 | `dnssec/signer/key.go`                    | `dnssec/signer/key.ts`               | `Key`, `generate_key`, `new_key`, `parse_pkcs8_pem`, DNSKEY flag constants (UP-013) |
 | `dnssec/signer/bind.go`                   | `dnssec/signer/bind.ts`              | `parse_bind_private`, on top of `dnssec_key_loader.ts` (UP-013) |
 | `dnssec/signer/ds.go`                     | `dnssec/signer/ds.ts`                | `Key.ds`, `Key.anchor_ds`, `root_anchors` (UP-013) |

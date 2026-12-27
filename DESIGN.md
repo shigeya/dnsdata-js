@@ -86,6 +86,7 @@ interface VerifierOptions {
     trustAnchors?: RootAnchors;             // overrides IANA roots
     now?: () => Date;                       // clock for the RRSIG validity window
     cache?: Cache;                          // pluggable cache (UP-008)
+    verifiedSignatures?: VerifiedSignatures; // compute shared signatures once (UP-027)
     registry?: Registry;                    // RR handlers (default: DNSSEC handlers)
     onStep?: (e: StepEvent) => void;        // streamed verification steps
     cutDiscovery?: 'label' | 'signer';      // how zone cuts are found (UP-026)
@@ -251,6 +252,17 @@ Idiom mapping applied:
 13. A pluggable cache layer (`VerifierOptions.cache`, interface
     `Cache`) so root / TLD DNSKEY rrsets can be reused across a batch
     run. Shipped in v0.4.0 (UP-008) with built-in `MemoryCache`.
+13a. Signatures that verified can be remembered across `validate()`
+    calls (`VerifierOptions.verifiedSignatures`, a `VerifiedSignatures`
+    which the caller creates and drops; off by default), so that a batch
+    run makes the public-key computation for those its names share once.
+    Every other check is made each time, and a signature remembered
+    counts toward the limits, so the `Result` is the same with and
+    without it, whatever was validated before. It holds signatures that
+    verified only, at most 4,096, and none larger than DNSSEC allows (of
+    more than 512 octets, or by a key of more than 1,027), which are
+    computed each time; nothing but the verifier adds to it. Keys of a
+    class derived from `DNSKey` do not use it (dnsdata-go UP-027).
 14. Streamable verification steps for verbose logging
     (`VerifierOptions.onStep?: (e: StepEvent) => void`, the same event
     kinds as the Go side's `WithStepHandler`); events are delivered
