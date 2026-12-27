@@ -8,6 +8,14 @@ import { ResourceRecord, ResourceRecordHandler } from '../zone/dns_zone';
 import { DNSZonePresentationFormatError } from '../dns_exception';
 import { DNSKey } from './dnskey';
 import { rrsig_labels } from './dnssec_util';
+import { decode_base64, trim_space, without_space } from './presentation';
+
+// Type covered, algorithm, labels, original TTL, expiration, inception, key
+// tag, signer and signature.
+const WORD = '([^\\t\\n\\f\\r ]+)';
+const NUMBER = '(\\d+)';
+const RRSIG_VALUE = new RegExp(
+    `^${[WORD, NUMBER, NUMBER, NUMBER, WORD, WORD, NUMBER, WORD, '([^\\n]+)'].join('[\\t\\n\\f\\r ]+')}$`);
 
 const MAX_UINT32 = 0xffffffff;
 const DATE_LENGTH = 14; // YYYYMMDDhhmmss
@@ -65,7 +73,7 @@ export class RRSig extends ResourceRecordHandler {
             this.signature = new Uint8Array(0); // set later via set_signature
         } else {
             // Parse from presentation format.
-            const m = value_or_label.match(/^(\S+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(\d+)\s+(\S+)\s(.*)$/);
+            const m = trim_space(value_or_label).match(RRSIG_VALUE);
             if (!m) throw new DNSZonePresentationFormatError("RRSIG: Presentation format error: " + value_or_label);
 
             this.type_covered = StringToRRType(m[1]);
@@ -76,7 +84,9 @@ export class RRSig extends ResourceRecordHandler {
             this.inception = RRSig.datetime_str_to_int(m[6]);
             this.key_tag = parse_uint(m[7], 16, 'RRSIG key tag');
             this.signer = m[8];
-            this.signature = new Uint8Array(Buffer.from(m[9].replace(/\s+/g, ''), 'base64'));
+            const signature = decode_base64(without_space(m[9]));
+            if (signature === null) throw new DNSZonePresentationFormatError(`RRSIG signature: "${m[9]}" is not base64`);
+            this.signature = signature;
         }
     }
 

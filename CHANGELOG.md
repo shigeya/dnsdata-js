@@ -89,6 +89,19 @@ version?" question answerable at a glance.
   NSEC or NSEC3 records or their RRSIGs, a negative or a wildcard answer that
   was Secure or Insecure can now be Indeterminate or Bogus. If you see that
   after the upgrade, ask the zone's own servers or another resolver.
+- **The text of an RRSIG, DNSKEY, DS, NSEC, NSEC3 or NSEC3PARAM record, and
+  the digest of a trust anchor, is read as dnsdata-go and dnsdata-rs read
+  it** (dnsdata-go UF-033). This matters for a resolver or a cache of your own
+  that gives records as text, and for trust anchors written by hand; the DoH,
+  DoT and authoritative resolvers read records off the wire. Hexadecimal with
+  another character or an odd number of digits, and base64 with another
+  character or the wrong padding, were read as far as they went; such a record
+  is now malformed and does not verify. No forged data could be made to verify
+  that way: what was read still had to match. **The digest of a trust anchor
+  may no longer have spaces or line ends in it.** An anchor whose digest is not
+  read is left out, and when no other one matches, `bogusReason` names it.
+  On the other hand an RRSIG whose type covered is written `TYPE1`, or is
+  followed by a tab, is now found, and white space around a value is left out.
 - A query of type RRSIG, `*` or AXFR for a name that a wildcard CNAME in an
   Opt-Out span answers is Indeterminate with `cutDiscovery: 'label'` too,
   where it was Insecure. `'label'` and `'signer'` now give the same verdicts.

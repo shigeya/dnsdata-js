@@ -9,6 +9,7 @@ import { ResourceRecord } from '../zone/dns_zone';
 import { DNSSecZone, KeyVerifyMode } from '../dnssec/dnssec_zone';
 import { DNSKey, DNSRR_DS, DNSRR_NSEC } from '../dnssec/dnssec_rr';
 import { RRSig } from '../dnssec/rrsig';
+import { decode_hex } from '../dnssec/presentation';
 import { StringToRRType } from '../types/dns_type_table';
 import { equal_canonical_names } from '../dnssec/dnssec_util';
 import { canonical_name } from '../wire/canonical_name';
@@ -297,8 +298,7 @@ async function validate_root(v: Verifier, result: Result, signal?: AbortSignal):
     const rootKSKs = match_ksks_with_anchors(v, rootZone, work_of(result).sigs);
     if (rootKSKs.length === 0) {
         add_step(v, result, summarize_zone('.', rootZone, null, null, []));
-        return bogus_outcome('.', 'root KSK does not match any configured trust anchor',
-            ReasonCode.TrustAnchorMismatch);
+        return bogus_outcome('.', anchor_mismatch(v), ReasonCode.TrustAnchorMismatch);
     }
     work_of(result).sigs.trust('.', rootKSKs);
     const check = check_rrset(v, rootZone, '.', '.', TYPE_DNSKEY, KeyVerifyMode.KSK, result);
@@ -693,11 +693,23 @@ function rrsig_covered_mnemonic(rr: ResourceRecord, z: DNSSecZone, qtype: number
 // (RFC 4034 §2.1.1). Each digest compared counts as a check of sigs; past
 // its limit no key matches.
 function match_ksks_with_anchors(v: Verifier, rootZone: DNSSecZone, sigs: SigChecker): DNSKey[] {
-    const anchors = v.anchors.ds ?? [];
+    const anchors = (v.anchors.ds ?? []).flatMap((anchor) => {
+        const digest = decode_hex(anchor.digest);
+        return digest === null ? [] : [{ ...anchor, digest }];
+    });
     return rootZone.find_dnskeys('.').filter((key) =>
         anchors.some((anchor) =>
             anchor.keyTag === key.key_tag && anchor.algorithm === key.algorithm &&
             sigs.take(1) && verify_anchor_digest(key, anchor)));
+}
+
+// anchor_mismatch says why no root KSK is trusted, and which trust anchors
+// have a digest that cannot be read: they are written by hand.
+function anchor_mismatch(v: Verifier): string {
+    const unread = (v.anchors.ds ?? []).filter((anchor) => decode_hex(anchor.digest) === null);
+    const why = unread.map((anchor) =>
+        `; the digest of the anchor with key tag ${anchor.keyTag} is not hexadecimal without spaces: "${anchor.digest}"`);
+    return `root KSK does not match any configured trust anchor${why.join('')}`;
 }
 
 // Returns the proper-suffix zone names of qname from shallowest to
@@ -812,12 +824,11 @@ function ds_set_unusable(parentZone: DNSSecZone, childName: string): boolean {
 // against an anchor record drawn from the configured trust-anchor
 // set. The crypto algorithm comes from the anchor's digestType,
 // matching the existing DS-digest path in dnssec_rr.ts.
-function verify_anchor_digest(key: DNSKey, anchor: { digestType: number; digest: string }): boolean {
+function verify_anchor_digest(key: DNSKey, anchor: { digestType: number; digest: Uint8Array }): boolean {
     const algo = ds_digest_algorithm(anchor.digestType);
     if (!algo) return false;
     const computed = crypto.createHash(algo).update(Buffer.from(key.get_ds_digest_data())).digest();
-    const expected = Buffer.from(anchor.digest.replace(/\s+/g, ''), 'hex');
-    return computed.equals(expected);
+    return computed.equals(anchor.digest);
 }
 
 function ds_digest_algorithm(digestType: number): string | null {

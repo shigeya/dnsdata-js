@@ -11,6 +11,7 @@ import { StringToRRType } from '../types/dns_type_table';
 import { ResourceRecord, ResourceRecordHandler } from '../zone/dns_zone';
 import { DNSZonePresentationFormatError } from '../dns_exception';
 import { compare_canonical_names, equal_canonical_names } from './dnssec_util';
+import { split_fields } from './presentation';
 
 const TYPE_NS    = StringToRRType('NS');
 const TYPE_DS    = StringToRRType('DS');
@@ -37,7 +38,7 @@ export class DNSRR_NSEC extends ResourceRecordHandler {
     constructor(rr: ResourceRecord | null, value: string) {
         super(rr);
         // Parse: "{next_domain} {type1} [type2] ..."
-        const parts = value.trim().split(/\s+/);
+        const parts = split_fields(value);
         if (parts.length < 2) throw new DNSZonePresentationFormatError("NSEC: Presentation format error: " + value);
 
         this.next_domain = parts[0];

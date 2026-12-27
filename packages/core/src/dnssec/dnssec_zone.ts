@@ -8,7 +8,6 @@ import { domain_name2wire } from '../wire/dns_wire';
 import { StringToRRType, RRTypeName } from '../types/dns_type_table';
 import { Zone, ResourceRecord, ResourceRecordHandler } from '../zone/dns_zone';
 import { Registry, default_registry } from '../zone/registry';
-import { GENERIC_RDATA_MARKER } from '../zone/generic';
 import { DNSZoneRDataFormatError } from '../dns_exception';
 import { DNSKey, RRSig, DNSRR_DS } from './dnssec_rr';
 import { equal_canonical_names, label_count, last_n_labels, signer_contains, wildcard_at } from './dnssec_util';
@@ -147,14 +146,9 @@ export class DNSSecZone extends Zone {
     find_rrsigs(name: string, type_covered: number, signer?: string): RRSig[] {
         const rrsig_type = StringToRRType('RRSIG');
         const candidates = this.find_rrset(name, rrsig_type);
-        const type_str = RRTypeName(type_covered);
         const result: RRSig[] = [];
 
         for (const rr of candidates) {
-            // Quick check: value should start with the type name, unless
-            // it is RFC 3597 generic RDATA (decoded by get_handler).
-            if (!rr.value.startsWith(type_str + ' ') && !rr.value.startsWith(GENERIC_RDATA_MARKER + ' ')) continue;
-
             const handler = this.handler(rr);
             if (handler instanceof RRSig && handler.type_covered === type_covered) {
                 if (!signer || equal_canonical_names(handler.signer, signer)) {

@@ -10,6 +10,7 @@ import { StringToRRType } from '../types/dns_type_table';
 import { ResourceRecord, ResourceRecordHandler } from '../zone/dns_zone';
 import { DNSZonePresentationFormatError } from '../dns_exception';
 import { DNSRR_NSEC, bitmap_proves_no_data } from './nsec';
+import { decode_hex, split_fields } from './presentation';
 
 const TYPE_NS    = StringToRRType('NS');
 const TYPE_DS    = StringToRRType('DS');
@@ -30,13 +31,13 @@ export class DNSRR_NSEC3 extends ResourceRecordHandler {
     constructor(rr: ResourceRecord | null, value: string) {
         super(rr);
         // Parse: "{hash_algo} {flags} {iterations} {salt} {next_hashed_owner} {type1} [type2] ..."
-        const parts = value.trim().split(/\s+/);
+        const parts = split_fields(value);
         if (parts.length < 5) throw new DNSZonePresentationFormatError("NSEC3: Presentation format error: " + value);
 
         this.hash_algorithm = parse_uint(parts[0], 8, 'NSEC3 hash algorithm');
         this.flags = parse_uint(parts[1], 8, 'NSEC3 flags');
         this.iterations = parse_uint(parts[2], 16, 'NSEC3 iterations');
-        this.salt = parts[3] === '-' ? new Uint8Array(0) : new Uint8Array(Buffer.from(parts[3], 'hex'));
+        this.salt = read_salt(parts[3], 'NSEC3');
         this.next_hashed_owner = base32hex_decode(parts[4]);
 
         this.covered_types = [];
@@ -152,13 +153,13 @@ export class DNSRR_NSEC3PARAM extends ResourceRecordHandler {
     constructor(rr: ResourceRecord | null, value: string) {
         super(rr);
         // Parse: "{hash_algo} {flags} {iterations} {salt}"
-        const parts = value.trim().split(/\s+/);
+        const parts = split_fields(value);
         if (parts.length < 4) throw new DNSZonePresentationFormatError("NSEC3PARAM: Presentation format error: " + value);
 
         this.hash_algorithm = parse_uint(parts[0], 8, 'NSEC3PARAM hash algorithm');
         this.flags = parse_uint(parts[1], 8, 'NSEC3PARAM flags');
         this.iterations = parse_uint(parts[2], 16, 'NSEC3PARAM iterations');
-        this.salt = parts[3] === '-' ? new Uint8Array(0) : new Uint8Array(Buffer.from(parts[3], 'hex'));
+        this.salt = read_salt(parts[3], 'NSEC3PARAM');
     }
 
     get_wire_body(builder: WireBuilder): void {
@@ -205,6 +206,13 @@ function bytes_compare(a: Uint8Array, b: Uint8Array): number {
     if (a.length < b.length) return -1;
     if (a.length > b.length) return 1;
     return 0;
+}
+
+// read_salt reads the salt of a record of the given type; "-" is none.
+function read_salt(text: string, type: string): Uint8Array {
+    const salt = text === '-' ? new Uint8Array(0) : decode_hex(text);
+    if (salt === null) throw new DNSZonePresentationFormatError(`${type} salt: "${text}" is not hexadecimal`);
+    return salt;
 }
 
 // Base32hex decode (RFC 4648, used by NSEC3).

@@ -5,6 +5,7 @@ import { WireBuilder } from '../wire/dns_wire_util';
 import { parse_uint } from '../wire/uint';
 import { ResourceRecord, ResourceRecordHandler } from '../zone/dns_zone';
 import { DNSZonePresentationFormatError } from '../dns_exception';
+import { THREE_NUMBERS_AND_TEXT, decode_hex, trim_space, without_space } from './presentation';
 
 // Map DS digest type to Node.js hash algorithm name.
 function ds_digest_type_to_hash(digest_type: number): string {
@@ -26,13 +27,15 @@ export class DNSRR_DS extends ResourceRecordHandler {
         super(rr);
         // Parse: "{keytag} {algorithm} {digesttype} {hexdigest}"
         // The digest must not be empty (UF-013; dnsdata-go `ParseDS` rejects it too).
-        const m = value.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(.+)$/);
+        const m = trim_space(value).match(THREE_NUMBERS_AND_TEXT);
         if (!m) throw new DNSZonePresentationFormatError("DS: Presentation format error: " + value);
 
         this.key_tag = parse_uint(m[1], 16, 'DS key tag');
         this.algorithm = parse_uint(m[2], 8, 'DS algorithm');
         this.digest_type = parse_uint(m[3], 8, 'DS digest type');
-        this.digest = new Uint8Array(Buffer.from(m[4].replace(/\s+/g, ''), 'hex'));
+        const digest = decode_hex(without_space(m[4]));
+        if (digest === null) throw new DNSZonePresentationFormatError(`DS digest: "${m[4]}" is not hexadecimal`);
+        this.digest = digest;
     }
 
     // DS RDATA wire: rdlen(2) + keytag(2) + algo(1) + digesttype(1) + digest
