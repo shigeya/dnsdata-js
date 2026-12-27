@@ -47,9 +47,10 @@ version?" question answerable at a glance.
   of signed zones need; past that the verdict is Bogus, with the new reason
   code `sig-check-limit` (`ReasonCode.SigCheckLimit`). A signature over the
   same RRset under the same keys is checked once, and a check counts once for
-  each 64 KiB of the RRset. An RSA key of more than 4096 bits, the most DNSSEC
-  allows, verifies no signature, and an ECDSA signature of a wrong length is
-  not taken apart.
+  each 64 KiB of the RRset. What an RRset has beyond 64 KiB counts in every
+  answer that carries it, checked or not. An RSA key of more than 4096 bits,
+  the most DNSSEC allows, verifies no signature, and an ECDSA signature of a
+  wrong length is not taken apart.
 - The answers of one zone were joined before they were judged (dnsdata-go
   UF-032). With a server that gives an RRset other data or signatures in the
   next answer, as one that signs when it is asked does, the joined RRset had
@@ -104,7 +105,10 @@ version?" question answerable at a glance.
   too (dnsdata-go UF-034). An anchor whose digest is empty or
   not hexadecimal is left out, and when no other one matches, `bogusReason`
   names it. An RRSIG whose type covered is written `TYPE1`, or is followed by
-  a tab, is now found, and white space around a value is left out.
+  a tab, is now found, and white space around a value is left out. An NSEC that
+  lists no types, which no zone should publish, was malformed, off the wire
+  too; it is now read, and a denial signed with one is no longer
+  Indeterminate.
 - A query that does not follow a CNAME, such as one of type RRSIG, `*` or
   AXFR, for a name that a wildcard CNAME in an Opt-Out span answers is Indeterminate with `cutDiscovery: 'label'` too,
   where it was Insecure. `'label'` and `'signer'` now give the same verdicts.

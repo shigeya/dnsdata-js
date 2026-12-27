@@ -8,6 +8,7 @@ import { register_dnssec_handlers_into } from '../../../src/dnssec/handlers';
 import * as signer from '../../../src/dnssec/signer';
 import { ResolverResponse } from '../../../src/resolver/response';
 import { prove_no_data, prove_nx_domain } from '../../../src/verifier/leaf_negative';
+import { ReasonCode } from '../../../src/verifier/reason';
 import { Resolver } from '../../../src/verifier/resolver';
 import { Result } from '../../../src/verifier/result';
 import { Verdict } from '../../../src/verifier/verdict';
@@ -135,6 +136,52 @@ it.each([[OCTETS_64K, 1], [OCTETS_64K + 1, 2]])('counts a check over an RRset of
     }
 });
 
+// ds_rrset_of_size returns the DS RRset of example.test. in the zone test.,
+// with two DS records of an unassigned digest type more: octets octets in the
+// form that is signed.
+function ds_rrset_of_size(h: Hierarchy, octets: number): ResourceRecord[] {
+    const overhead = 14 + 2 + 2 + 4 + 2; // name, type, class, TTL, RDLENGTH
+    const own = overhead + 4 + 32; // the DS of the zone, with a SHA-256 digest
+    const fixed = 4; // key tag, algorithm, digest type
+    const digests = octets - own - 2 * (overhead + fixed);
+    const sizes = [Math.floor(digests / 2), Math.ceil(digests / 2)];
+    return [
+        ...h.tld.find_rrset(LEAF, T('DS')),
+        ...sizes.map((size, i) => record(LEAF, 'DS', `${i + 1} 13 250 ${'ab'.repeat(size)}`)),
+    ];
+}
+
+// What an RRset has beyond the first 64 KiB counts for each answer that
+// carries it, also when no check is made of it: when its signatures were
+// checked before, and when they name no key. An RRset of 64 KiB counts
+// nothing more. The counts are those of every sibling implementation.
+describe('a large RRset of which no check is made', () => {
+    const h = build_go_hierarchy();
+    const key = fixedKey('test.', 'test-ksk', signer.FlagsKSK);
+
+    // The rest of the walk through the alias, which asks for the DS twice, is
+    // 12 checks, and that of the walk up to the DS 5.
+    it.each([
+        [OCTETS_64K, 12 + 1, 5 + 1],
+        [OCTETS_64K + 1, 12 + 2 + 1, 5 + 1],
+        [2 * OCTETS_64K + 1, 12 + 3 + 2, 5 + 2],
+    ])('counts one of %d octets', async (octets, again, no_key) => {
+        const rrset = ds_rrset_of_size(h, octets);
+        const sig = signed_by(key, 'test.', rrset);
+        const fields = sig.value.split(' ');
+        const without_key = record(LEAF, 'RRSIG', [...fields.slice(0, 6), '1', ...fields.slice(7)].join(' '));
+        for (const [rrsig, own, want] of [[sig, again, Verdict.Secure], [without_key, no_key, Verdict.Bogus]] as const) {
+            const most = MAX_SIG_CHECKS - own;
+            const with_added = (added: number): Promise<Result> => limit_verifier(h, [
+                [LEAF, 'DS', replacing([...rrset, rrsig])], ['test.', 'DS', with_bad_sigs('DS', added)],
+            ], 'label').validate('alias.example.test.', T('A'));
+            const res = await with_added(most);
+            expect([res.verdict, res.reasonCode === ReasonCode.SigCheckLimit]).toEqual([want, false]);
+            expect_beyond_limit(await with_added(most + 1));
+        }
+    });
+});
+
 // The NSEC3s of one answer are not tested again at each step after it: one
 // with a salt of its own in each answer costs a hash of the name asked for
 // and of its ancestors, not of every name below as well.
@@ -194,6 +241,19 @@ describe.each(MODES)('answers that change, cuts by %s', (mode) => {
             [WWW, 'MX', replacing(signed_leaf(WWW, 'NSEC', `${next} A TXT RRSIG NSEC CAA`))],
         ];
         expect(outcome(await limit_verifier(h, edits, mode).validate(WWW, T('MX')))).toBe('secure-nodata');
+    });
+
+    // The signature covers the types that were read, so one that was not is
+    // not taken to be absent.
+    it('takes an NSEC without types, and none with a type that is not read', async () => {
+        const next = '\\000.www.example.test.';
+        const outcome_with = async (answer: ResourceRecord[]): Promise<string> =>
+            outcome(await limit_verifier(h, [[WWW, 'MX', replacing(answer)]], mode).validate(WWW, T('MX')));
+        expect(await outcome_with(signed_leaf(WWW, 'NSEC', next))).toBe('secure-nodata');
+        const [, sig] = signed_leaf(WWW, 'NSEC', `${next} MX`);
+        for (const types of ['', ' NOSUCHTYPE', ' mx']) {
+            expect(await outcome_with([record(WWW, 'NSEC', next + types), sig])).toBe('indeterminate');
+        }
     });
 
     // A CNAME whose target is chosen for each answer. The one followed is

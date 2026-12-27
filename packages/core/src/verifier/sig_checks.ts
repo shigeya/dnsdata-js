@@ -32,8 +32,10 @@ const TYPE_DNSKEY = StringToRRType('DNSKEY');
 export const MAX_SIG_CHECKS = 3000;
 
 // How much of an RRset, in the form that is signed, counts as one check:
-// each hashes all of it. Few RRsets are larger, but one whose names were
-// compressed can be some 30 times the message it came in.
+// each hashes all of it. So does finding the checks made of it before, which
+// counts what is beyond the first of these units in each answer that carries
+// the RRset. Few RRsets are larger, but one whose names were compressed can be
+// some 30 times the message it came in.
 const SIG_CHECK_OCTETS = 65536;
 
 // CheckedRRset is the outcome of the checks of an RRset: one result per
@@ -171,8 +173,10 @@ export class SigChecker {
     // verifies with a smaller one, but an NSEC or NSEC3 then says nothing
     // about owner. A check that cannot be carried out counts as not verified.
     verifies_in(z: DNSSecZone, zone_name: string, owner: string, rrtype: number): boolean {
+        const sigs = this.verified(z, zone_name, owner, rrtype);
+        if (sigs.length === 0) return false; // most records of an answer made to be slow, so before the labels
         const labels = rrsig_labels(owner);
-        return this.verified(z, zone_name, owner, rrtype).some((sig) => sig.labels === labels);
+        return sigs.some((sig) => sig.labels === labels);
     }
 
     // check_in_place checks the RRset with the keys that z holds. It returns
@@ -198,13 +202,18 @@ export class SigChecker {
         const covered = `${ref.mode} ${ref.rrtype} ${keys.id} ${this.content_id(ref.owner, content)}`;
         const names = sigs.map(({ sig }) => `${covered} ${sig.get_value_string()}`);
 
+        // Each check counts cost for every key it may need, and the RRset
+        // itself, which was hashed to name them, cost - 1 if they count less.
         const cost = cost_of(ref.owner, content);
+        const before = this.used;
         const todo = new Map<string, SignedRR>();
         for (const [i, name] of names.entries()) {
             if (this.made.has(name) || todo.has(name)) continue;
             if (!this.take(Math.max(1, candidates(keys, ref, sigs[i].sig) * cost))) return null;
             todo.set(name, sigs[i]);
         }
+        const rest = cost - 1 - (this.used - before);
+        if (rest > 0 && !this.take(rest)) return null;
         if (todo.size > 0) this.make_checks(new_zone(), ref, keys, todo);
         return names.map((name, i) => ({ rrsig: sigs[i].sig, ...this.made.get(name) ?? { status: SigStatus.Invalid } }));
     }
