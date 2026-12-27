@@ -42,8 +42,9 @@ export interface ZoneStep {
 
 // SigCheck is the outcome of checking one RRSIG. result is the
 // classification DNSSecZone.check_rrsig makes, shared with
-// Result.reasonCode. A KSK's RRSIG over the DNSKEY rrset counts as
-// verified once the KSK matches its DS (or trust anchor).
+// Result.reasonCode. An RRSIG over the DNSKEY rrset is verified only when
+// its signature verifies under a key that matches a DS (or a trust
+// anchor); one made by any other key of the zone is no-matching-key.
 export interface SigCheck {
     // name and rrType identify the covered rrset (rrType is the RRSIG's
     // type covered).
