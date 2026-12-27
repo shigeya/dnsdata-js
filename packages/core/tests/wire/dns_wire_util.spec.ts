@@ -37,6 +37,22 @@ describe("WireBuilder", () => {
         expect(wb.length).toBe(6);
     });
 
+    it("grows with what is appended, and leaves what was built", () => {
+        const wb = new WireBuilder();
+        const want: number[] = [];
+        for (let i = 0; i < 200; i++) {
+            const bytes = Uint8Array.from({ length: i }, (_, k) => i + k);
+            wb.append_bytes(bytes);
+            wb.append_uint16(0x10000 + i); // its low 16 bits
+            want.push(...bytes, 0, i);
+        }
+        expect(wb.length).toBe(want.length);
+        const built = wb.build();
+        wb.append_uint32(0xffffffff);
+        expect(built).toEqual(Uint8Array.from(want));
+        expect(wb.build().subarray(-5)).toEqual(Uint8Array.of(199, 0xff, 0xff, 0xff, 0xff));
+    });
+
     it("can build RRSIG-style header fields", () => {
         const wb = new WireBuilder();
         wb.append_uint16(1);    // type covered: A

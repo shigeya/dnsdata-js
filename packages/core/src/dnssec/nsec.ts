@@ -20,6 +20,9 @@ const TYPE_CNAME = StringToRRType('CNAME');
 const TYPE_NSEC  = StringToRRType('NSEC');
 const TYPE_RRSIG = StringToRRType('RRSIG');
 
+// The number and the length in front of each window of a type bitmap.
+const WINDOW_HEADER_OCTETS = 2;
+
 // bitmap_proves_no_data is proves_no_data for the type bitmap of n, an
 // NSEC or NSEC3.
 export function bitmap_proves_no_data(n: { covers_type(type: number): boolean }, qtype: number): boolean {
@@ -56,41 +59,26 @@ export class DNSRR_NSEC extends ResourceRecordHandler {
         this.type_bitmap = DNSRR_NSEC.encode_type_bitmap(this.covered_types);
     }
 
-    // Encode type bitmap per RFC 4034 §4.1.2.
+    // Encode type bitmap per RFC 4034 §4.1.2, of types in any order.
     static encode_type_bitmap(types: number[]): Uint8Array {
-        if (types.length === 0) return new Uint8Array(0);
+        const sorted = types.map((t) => t & 0xffff).sort((a, b) => a - b);
+        // The last type of a window (high byte) has its last octet.
+        const ends_window = (i: number): boolean => i + 1 === sorted.length || sorted[i + 1] >> 8 !== sorted[i] >> 8;
+        const bitmap_length = (last: number): number => ((last & 0xff) >> 3) + 1;
 
-        // Group by window (high byte).
-        const windows = new Map<number, number[]>();
-        for (const t of types) {
-            const window = (t >> 8) & 0xff;
-            const offset = t & 0xff;
-            if (!windows.has(window)) windows.set(window, []);
-            windows.get(window)!.push(offset);
+        let total = 0;
+        for (let i = 0; i < sorted.length; i++) {
+            if (ends_window(i)) total += WINDOW_HEADER_OCTETS + bitmap_length(sorted[i]);
         }
-
-        const parts: Uint8Array[] = [];
-        for (const [window, offsets] of Array.from(windows.entries()).sort((a, b) => a[0] - b[0])) {
-            const max_offset = Math.max(...offsets);
-            const bitmap_len = Math.floor(max_offset / 8) + 1;
-            const bitmap = new Uint8Array(bitmap_len);
-            for (const off of offsets) {
-                bitmap[Math.floor(off / 8)] |= (0x80 >> (off % 8));
-            }
-            // window(1) + bitmap_length(1) + bitmap
-            const entry = new Uint8Array(2 + bitmap_len);
-            entry[0] = window;
-            entry[1] = bitmap_len;
-            entry.set(bitmap, 2);
-            parts.push(entry);
-        }
-
-        const total = parts.reduce((sum, p) => sum + p.length, 0);
         const result = new Uint8Array(total);
-        let pos = 0;
-        for (const p of parts) {
-            result.set(p, pos);
-            pos += p.length;
+        let window = 0; // where the window of sorted[i] starts
+        for (let i = 0; i < sorted.length; i++) {
+            const offset = sorted[i] & 0xff;
+            result[window + WINDOW_HEADER_OCTETS + (offset >> 3)] |= 0x80 >> (offset & 7);
+            if (!ends_window(i)) continue;
+            result[window] = sorted[i] >> 8;
+            result[window + 1] = bitmap_length(sorted[i]);
+            window += WINDOW_HEADER_OCTETS + result[window + 1];
         }
         return result;
     }

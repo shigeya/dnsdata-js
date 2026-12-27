@@ -197,10 +197,18 @@ export function bytes_equal(a: Uint8Array, b: Uint8Array): boolean {
 // the parent's keys, by an RRSIG whose signer is parentName.
 export function prove_no_ds_with_nsec(parent: DNSSecZone, parentName: string, childName: string,
                                       work: Work = new Work()): string | null {
+    // Records with one owner are of one RRset, which verifies or does not:
+    // an answer can have thousands of them.
+    let checked: string | undefined;
+    let verifies = false;
     for (const rr of parent.find_rrset(childName, TYPE_NSEC)) {
         const nsec = parent.handler(rr);
         if (!(nsec instanceof DNSRR_NSEC) || !nsec.proves_no_ds()) continue;
-        if (!work.sigs.verifies_in(parent, parentName, rr.label, TYPE_NSEC)) continue;
+        if (rr.label !== checked) {
+            checked = rr.label;
+            verifies = work.sigs.verifies_in(parent, parentName, rr.label, TYPE_NSEC);
+        }
+        if (!verifies) continue;
         return `NSEC at ${rr.label} asserts NS without DS`;
     }
     return null;

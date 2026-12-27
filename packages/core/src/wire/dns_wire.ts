@@ -12,6 +12,8 @@ import { escape_label, is_fully_qualified, unescape_at } from './escape';
 const MAX_LABEL_LENGTH = 63;
 const MAX_NAME_LENGTH = 255;
 const MAX_OCTET = 0xff;
+const BACKSLASH = 0x5c;
+const DOT = 0x2e;
 
 // RFC 4034 §6.2 canonical-form: lowercase A-Z only, leave everything else
 // (including '_' 0x5F) untouched. The naive `b | 0x20` shortcut also flips
@@ -22,7 +24,7 @@ function ascii_to_lower(c: number): number {
 }
 
 export function domain_name2wire(domain_name: string): Uint8Array {
-    return encode_domain_name(domain_name, ascii_to_lower);
+    return encode_domain_name(domain_name, true);
 }
 
 // domain_name2wire_preserve_case is domain_name2wire without the
@@ -32,48 +34,57 @@ export function domain_name2wire(domain_name: string): Uint8Array {
 // from the list by RFC 6840 §5.1) and every type defined later, such as
 // SVCB / HTTPS. dnsdata-go UPSTREAM_FEEDBACK.md UF-008.
 export function domain_name2wire_preserve_case(domain_name: string): Uint8Array {
-    return encode_domain_name(domain_name, (c) => c);
+    return encode_domain_name(domain_name, false);
 }
 
-// encode_domain_name is the shared encoder; fold maps each label octet.
-// A backslash starts an RFC 1035 §5.1 escape (\X or \DDD, UF-014); only
-// a dot that is not escaped ends a label, and the label length counts
+// encode_domain_name is the shared encoder; to_lower folds each label
+// octet. A backslash starts an RFC 1035 §5.1 escape (\X or \DDD, UF-014);
+// only a dot that is not escaped ends a label, and the label length counts
 // octets.
-function encode_domain_name(domain_name: string, fold: (c: number) => number): Uint8Array {
-    const bytes: number[] = [];
+//
+// An answer can have thousands of long names, so the octets are written
+// where they stay.
+function encode_domain_name(domain_name: string, to_lower: boolean): Uint8Array {
     const d = domain_name;
     const l = d.length;
+    // Each label has its length in place of the dot after it, and the root
+    // is one octet: at most one more than there are characters.
+    const wire = new Uint8Array(l + 1);
+    let used = 0;
 
     for (let i = 0; i < l;) {
         const start = i;
-        const label: number[] = [];
-        while (i < l && d[i] !== '.') {
-            if (d[i] === '\\') {
-                const { octet, next } = unescape_at(d, i);
-                label.push(fold(octet));
-                i = next;
+        const label = used + 1; // after the length
+        let end = label;
+        for (let c = d.charCodeAt(i); i < l && c !== DOT; c = d.charCodeAt(i)) {
+            let octet = c;
+            if (c === BACKSLASH) {
+                const escape = unescape_at(d, i);
+                octet = escape.octet;
+                i = escape.next;
             } else {
-                const octet = d.charCodeAt(i);
                 // A code unit above 0xff is no octet; its low 8 bits would
                 // be written as another character.
-                if (octet > MAX_OCTET) {
+                if (c > MAX_OCTET) {
                     throw new DNSWireError(`"${d[i]}" is not an octet in "${domain_name}"`);
                 }
-                label.push(fold(octet));
                 i++;
             }
+            wire[end] = to_lower ? ascii_to_lower(octet) : octet;
+            end++;
         }
 
-        if (label.length !== 0) {
+        if (end !== label) {
             // RFC 1035 §2.3.4: labels are <= 63 octets. Writing a longer
             // length octet would silently corrupt the wire (low 8 bits) and
             // may collide with the 0xC0 compression-pointer prefix.
-            if (label.length > MAX_LABEL_LENGTH) {
+            if (end - label > MAX_LABEL_LENGTH) {
                 throw new DNSWireError(
-                    `label too long: ${label.length} octets (max ${MAX_LABEL_LENGTH}) in "${domain_name}"`,
+                    `label too long: ${end - label} octets (max ${MAX_LABEL_LENGTH}) in "${domain_name}"`,
                 );
             }
-            bytes.push(label.length, ...label);
+            wire[used] = end - label;
+            used = end;
         } else if (i < l && start !== 0) {
             // An empty label mid-name (e.g. "a..b") is invalid.
             throw new DNSWireError(`empty label in "${domain_name}"`);
@@ -82,19 +93,20 @@ function encode_domain_name(domain_name: string, fold: (c: number) => number): U
         if (i < l) { // consumed a dot
             i++;
             if (i === l) { // trailing dot → absolute name
-                bytes.push(0x00);
+                wire[used] = 0x00;
+                used++;
             }
         }
     }
 
     // RFC 1035 §2.3.4: total encoded name is <= 255 octets.
-    if (bytes.length > MAX_NAME_LENGTH) {
+    if (used > MAX_NAME_LENGTH) {
         throw new DNSWireError(
-            `name too long: ${bytes.length} octets (max ${MAX_NAME_LENGTH}) in "${domain_name}"`,
+            `name too long: ${used} octets (max ${MAX_NAME_LENGTH}) in "${domain_name}"`,
         );
     }
 
-    return new Uint8Array(bytes);
+    return used === wire.length ? wire : wire.slice(0, used);
 }
 
 // parse_domain_name decodes a possibly-compressed DNS name from msg

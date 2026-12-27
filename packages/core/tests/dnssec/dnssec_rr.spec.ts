@@ -315,6 +315,21 @@ describe("DNSRR_NSEC", () => {
         expect(decoded).toEqual(types);
     });
 
+    // RFC 4034 §4.1.2: the windows in order, each as long as its last type
+    // needs.
+    it("encodes types in any order, in several windows", () => {
+        const types = [1234, 47, 1, 255, 47, 256, 1];
+        const bitmap = DNSRR_NSEC.encode_type_bitmap(types);
+        const zeros = (n: number): number[] => Array(n).fill(0);
+        expect([...bitmap]).toEqual([
+            0, 32, 0x40, ...zeros(4), 0x01, ...zeros(25), 0x01,
+            1, 1, 0x80,
+            4, 27, ...zeros(26), 0x20,
+        ]);
+        expect(types).toEqual([1234, 47, 1, 255, 47, 256, 1]);
+        expect(DNSRR_NSEC.encode_type_bitmap([])).toEqual(new Uint8Array(0));
+    });
+
     it("builds wire body correctly", () => {
         const nsec = new DNSRR_NSEC(null as any, "b.example.com. A NS SOA");
         const wb = new WireBuilder();
