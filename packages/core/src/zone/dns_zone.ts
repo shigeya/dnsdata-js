@@ -544,6 +544,8 @@ function canonical_rdata(rr: ResourceRecord): Uint8Array {
 // label it was added with.
 export class Zone {
     protected records: Map<string, ResourceRecord[]> = new Map();
+    // The RRset add_rr added to last, by the label and type it was given.
+    private last_added: { readonly label: string; readonly type: ns_type; readonly list: ResourceRecord[] } | null = null;
 
     // The name is in canonical spelling, so that every record an RRSIG
     // over the owner covers is in the one RRset, however each spells it.
@@ -557,13 +559,18 @@ export class Zone {
     }
 
     add_rr(rr: ResourceRecord): ResourceRecord {
-        const key = this._key(rr.label, rr.type);
-        const list = this.records.get(key);
-        if (list) {
-            list.push(rr);
-        } else {
-            this.records.set(key, [rr]);
+        // The records of an RRset follow each other in most answers, and the
+        // same text is the same name.
+        const last = this.last_added;
+        if (last !== null && last.type === rr.type && last.label === rr.label) {
+            last.list.push(rr);
+            return rr;
         }
+        const key = this._key(rr.label, rr.type);
+        const list = this.records.get(key) ?? [];
+        if (list.length === 0) this.records.set(key, list);
+        list.push(rr);
+        this.last_added = { label: rr.label, type: rr.type, list };
         return rr;
     }
 

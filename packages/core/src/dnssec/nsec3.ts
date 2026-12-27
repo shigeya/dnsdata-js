@@ -209,23 +209,28 @@ function bytes_compare(a: Uint8Array, b: Uint8Array): number {
 
 // Base32hex decode (RFC 4648, used by NSEC3).
 function base32hex_decode(input: string): Uint8Array {
-    const alphabet = '0123456789ABCDEFGHIJKLMNOPQRSTUV';
-    const cleaned = input.toUpperCase().replace(/=+$/, '');
-    const bits: number[] = [];
-    for (const c of cleaned) {
-        const val = alphabet.indexOf(c);
-        if (val === -1) throw new Error(`Invalid base32hex character: ${c}`);
-        for (let i = 4; i >= 0; i--) {
-            bits.push((val >> i) & 1);
+    const text = input.toUpperCase();
+    let end = text.length;
+    while (end > 0 && text[end - 1] === '=') end--;
+
+    const bytes = new Uint8Array(Math.floor(end * 5 / 8));
+    let length = 0;
+    let pending = 0;      // bits read and not yet written, at the low end
+    let pending_bits = 0; // how many
+    for (let i = 0; i < end; i++) {
+        const value = BASE32HEX_VALUES.get(text.charCodeAt(i));
+        if (value === undefined) {
+            throw new Error(`Invalid base32hex character: ${String.fromCodePoint(text.codePointAt(i) ?? 0)}`);
         }
-    }
-    const bytes = new Uint8Array(Math.floor(bits.length / 8));
-    for (let i = 0; i < bytes.length; i++) {
-        let byte = 0;
-        for (let bit = 0; bit < 8; bit++) {
-            byte = (byte << 1) | bits[i * 8 + bit];
-        }
-        bytes[i] = byte;
+        pending = ((pending << 5) | value) & 0xfff;
+        pending_bits += 5;
+        if (pending_bits < 8) continue;
+        pending_bits -= 8;
+        bytes[length++] = pending >> pending_bits;
     }
     return bytes;
 }
+
+// By character code.
+const BASE32HEX_VALUES: ReadonlyMap<number, number> = new Map(
+    [...'0123456789ABCDEFGHIJKLMNOPQRSTUV'].map((c, value) => [c.charCodeAt(0), value]));
