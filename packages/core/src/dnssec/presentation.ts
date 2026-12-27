@@ -9,8 +9,9 @@ const WHITE_SPACE = '\\t\\n\\v\\f\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028
 const IS_SPACE = new RegExp(`^[${WHITE_SPACE}]$`);
 const SPACES = new RegExp(`[${WHITE_SPACE}]+`);
 
-// The value of a DS or DNSKEY: three numbers, then the digest or the key.
-export const THREE_NUMBERS_AND_TEXT = /^(\d+)[\t\n\f\r ]+(\d+)[\t\n\f\r ]+(\d+)[\t\n\f\r ]+([^\n]+)$/;
+// The value of a DS or DNSKEY: three numbers, then the digest or the key,
+// which white space may split, line ends too (RFC 4034 §5.3 and §2.2).
+export const THREE_NUMBERS_AND_TEXT = /^(\d+)[\t\n\f\r ]+(\d+)[\t\n\f\r ]+(\d+)[\t\n\f\r ]+([\s\S]+)$/;
 
 // trim_space returns s without the white space around it.
 export function trim_space(s: string): string {
@@ -27,8 +28,8 @@ export function split_fields(s: string): string[] {
     return trimmed === '' ? [] : trimmed.split(SPACES);
 }
 
-// without_space returns s without the spaces and tabs that the text of a
-// digest, key or signature may be split by.
+// without_space returns s without the spaces, tabs and line ends that the text
+// of a digest, key or signature may be split by.
 export function without_space(s: string): string {
     return s.replace(/[ \t\r\n]+/g, '');
 }

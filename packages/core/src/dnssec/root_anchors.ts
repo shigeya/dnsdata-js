@@ -13,7 +13,7 @@ export interface RootAnchorDS {
     keyTag: number;
     algorithm: number;
     digestType: number;
-    digest: string;
+    digest: string;     // hex, in which white space is allowed
 }
 
 export interface RootAnchorDNSKEY {

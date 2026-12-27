@@ -9,7 +9,8 @@ import { ResourceRecord } from '../zone/dns_zone';
 import { DNSSecZone, KeyVerifyMode } from '../dnssec/dnssec_zone';
 import { DNSKey, DNSRR_DS, DNSRR_NSEC } from '../dnssec/dnssec_rr';
 import { RRSig } from '../dnssec/rrsig';
-import { decode_hex } from '../dnssec/presentation';
+import { decode_hex, without_space } from '../dnssec/presentation';
+import { type RootAnchorDS } from '../dnssec/root_anchors';
 import { StringToRRType } from '../types/dns_type_table';
 import { equal_canonical_names } from '../dnssec/dnssec_util';
 import { canonical_name } from '../wire/canonical_name';
@@ -694,8 +695,8 @@ function rrsig_covered_mnemonic(rr: ResourceRecord, z: DNSSecZone, qtype: number
 // its limit no key matches.
 function match_ksks_with_anchors(v: Verifier, rootZone: DNSSecZone, sigs: SigChecker): DNSKey[] {
     const anchors = (v.anchors.ds ?? []).flatMap((anchor) => {
-        const digest = decode_hex(anchor.digest);
-        return digest === null ? [] : [{ ...anchor, digest }];
+        const digest = anchor_digest(anchor);
+        return digest === null || digest.length === 0 ? [] : [{ ...anchor, digest }];
     });
     return rootZone.find_dnskeys('.').filter((key) =>
         anchors.some((anchor) =>
@@ -703,12 +704,21 @@ function match_ksks_with_anchors(v: Verifier, rootZone: DNSSecZone, sigs: SigChe
             sigs.take(1) && verify_anchor_digest(key, anchor)));
 }
 
+// anchor_digest reads the digest of a trust anchor, which white space may
+// split (RFC 4034 §5.3), or returns null when it is not hexadecimal.
+function anchor_digest(anchor: RootAnchorDS): Uint8Array | null {
+    return decode_hex(without_space(anchor.digest));
+}
+
 // anchor_mismatch says why no root KSK is trusted, and which trust anchors
-// have a digest that cannot be read: they are written by hand.
+// have a digest that is empty or cannot be read: they are written by hand.
 function anchor_mismatch(v: Verifier): string {
-    const unread = (v.anchors.ds ?? []).filter((anchor) => decode_hex(anchor.digest) === null);
-    const why = unread.map((anchor) =>
-        `; the digest of the anchor with key tag ${anchor.keyTag} is not hexadecimal without spaces: "${anchor.digest}"`);
+    const why = (v.anchors.ds ?? []).map((anchor) => {
+        const digest = anchor_digest(anchor);
+        const what = `; the digest of the anchor with key tag ${anchor.keyTag} is`;
+        if (digest === null) return `${what} not hexadecimal: "${anchor.digest}"`;
+        return digest.length === 0 ? `${what} empty` : '';
+    });
     return `root KSK does not match any configured trust anchor${why.join('')}`;
 }
 

@@ -11,11 +11,12 @@ import { rrsig_labels } from './dnssec_util';
 import { decode_base64, trim_space, without_space } from './presentation';
 
 // Type covered, algorithm, labels, original TTL, expiration, inception, key
-// tag, signer and signature.
+// tag, signer and signature, which white space may split, line ends too (RFC
+// 4034 §3.2).
 const WORD = '([^\\t\\n\\f\\r ]+)';
 const NUMBER = '(\\d+)';
 const RRSIG_VALUE = new RegExp(
-    `^${[WORD, NUMBER, NUMBER, NUMBER, WORD, WORD, NUMBER, WORD, '([^\\n]+)'].join('[\\t\\n\\f\\r ]+')}$`);
+    `^${[WORD, NUMBER, NUMBER, NUMBER, WORD, WORD, NUMBER, WORD, '([\\s\\S]+)'].join('[\\t\\n\\f\\r ]+')}$`);
 
 const MAX_UINT32 = 0xffffffff;
 const DATE_LENGTH = 14; // YYYYMMDDhhmmss

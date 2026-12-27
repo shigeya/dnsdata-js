@@ -1,6 +1,6 @@
-// Which digests of a trust anchor are read: hexadecimal in either case and
-// nothing else, as in dnsdata-go and dnsdata-rs. They are written by hand, so
-// the reason names one that is not read.
+// Which digests of a trust anchor are read: hexadecimal in either case, which
+// white space may split, and nothing else, as in dnsdata-go and dnsdata-rs.
+// They are written by hand, so the reason names one that is not read.
 
 import { ReasonCode } from '../../src/verifier/reason';
 import { Result } from '../../src/verifier/result';
@@ -22,13 +22,9 @@ describe('the digest of a trust anchor', () => {
     });
 
     it.each([
-        ['a space in it', `${digest.slice(0, 8)} ${digest.slice(8)}`],
-        ['a space after it', `${digest} `],
-        ['a newline after it', `${digest}\n`],
         ['one digit more', `${digest}0`],
         ['other text after it', `${digest}zz`],
         ['0x in front', `0x${digest}`],
-        ['nothing in it', ' '],
     ])('is not read with %s', async (_what, text) => {
         const res = await with_digests(text);
         expect(res.verdict).toBe(Verdict.Bogus);
@@ -39,8 +35,38 @@ describe('the digest of a trust anchor', () => {
         expect((await with_digests(digest, text)).verdict).toBe(Verdict.Secure);
     });
 
+    const head = digest.slice(0, 9);
+    const tail = digest.slice(9);
+
+    // White space is allowed within the digest (RFC 4034 §5.3).
+    it.each([
+        `${head} ${tail}`, `${head}    ${tail}`, `${head}\t${tail}`, `${head}\n${tail}`, `${head}\r\n${tail}`,
+        `${head}\n\t\t  ${tail}`, ` ${digest}`, `${digest} `, `${digest}\n`, `\r\n\t${digest}\r\n`,
+    ])('is read with white space: %j', async (text) => {
+        expect((await with_digests(text)).verdict).toBe(Verdict.Secure);
+    });
+
+    it.each([
+        `${digest} 0`, `${head} zz ${tail}`, `${head}:${tail}`, `${head}\v${tail}`, `${head}\u00a0${tail}`, `( ${digest} )`,
+    ])('is not read with white space and something else: %j', async (text) => {
+        const res = await with_digests(text);
+        expect(res.verdict).toBe(Verdict.Bogus);
+        expect(res.bogusReason).toBe('root KSK does not match any configured trust anchor; ' +
+            `the digest of the anchor with key tag ${good.ds[0].keyTag} is not hexadecimal: "${text}"`);
+    });
+
+    it.each(['', ' ', '\r\n\t'])('may not be empty: %j', async (text) => {
+        const res = await with_digests(text);
+        expect(res.verdict).toBe(Verdict.Bogus);
+        expect(res.reasonCode).toBe(ReasonCode.TrustAnchorMismatch);
+        expect(res.bogusReason).toBe('root KSK does not match any configured trust anchor; ' +
+            `the digest of the anchor with key tag ${good.ds[0].keyTag} is empty`);
+        expect((await with_digests(text, digest)).verdict).toBe(Verdict.Secure);
+        expect((await with_digests(digest, text)).verdict).toBe(Verdict.Secure);
+    });
+
     // One that is read but is not the digest, however it begins.
-    it.each([0, 2, 20, 62])('does not match when only its first %i digits are there', async (n) => {
+    it.each([2, 20, 62])('does not match when only its first %i digits are there', async (n) => {
         const res = await with_digests(digest.slice(0, n));
         expect(res.verdict).toBe(Verdict.Bogus);
         expect(res.bogusReason).toBe('root KSK does not match any configured trust anchor');

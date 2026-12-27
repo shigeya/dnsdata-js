@@ -42,10 +42,54 @@ describe('white space', () => {
         expect(sig(RRSIG(KEY.slice(0, 7) + s + KEY.slice(7)))).toBe(KEY_HEX);
     });
 
-    it.each(['\n', '\v', '\u00a0', '\ufeff'])('of other kinds may not: %j', (s) => {
+    it.each(['\v', '\u00a0', '\ufeff'])('of other kinds may not: %j', (s) => {
         expect(() => ds(DS(DIGEST.slice(0, 8) + s + DIGEST.slice(8)))).toThrow('DS');
         expect(() => key(DNSKEY(KEY.slice(0, 4) + s + KEY.slice(4)))).toThrow('DNSKEY');
         expect(() => sig(RRSIG(KEY.slice(0, 4) + s + KEY.slice(4)))).toThrow('RRSIG');
+    });
+});
+
+// RFC 4034 §5.3, §2.2 and §3.2 allow it there, RFC 5155 §3.3 does not in the
+// salt and the hash of an NSEC3.
+describe('white space within the octets', () => {
+    const SPACES = [' ', '    ', '\t', '\n', '\r', '\r\n', '\n\t\t  '];
+    const split = (text: string, s: string): string[] =>
+        [text.slice(0, 7) + s + text.slice(7), text.slice(0, 8) + s + text.slice(8), text.split('').join(s), s + text + s];
+
+    it.each(SPACES)('is left out of a digest, a key and a signature: %j', (s) => {
+        for (const text of split(DIGEST, s)) expect(ds(DS(text))).toBe(DIGEST);
+        for (const text of split(KEY, s)) {
+            expect(key(DNSKEY(text))).toBe(KEY_HEX);
+            expect(sig(RRSIG(text))).toBe(KEY_HEX);
+        }
+    });
+
+    it('makes nothing else readable', () => {
+        const bad = (good: string): string[] => {
+            const [head, tail] = [good.slice(0, 8), good.slice(8)];
+            return ['', ' ', `${head}\v${tail}`, `${head}\n!\n${tail}`, `${head}\n${tail}\n0`, `${head}\n${tail} =`, `${head} = ${tail}`,
+                `${head}\n${tail.slice(0, -1)}`, `${head} ; x\n${tail}`, `( ${head}\n${tail} )`];
+        };
+        for (const text of bad(DIGEST)) expect(() => ds(DS(text))).toThrow('DS');
+        for (const text of bad(KEY)) {
+            expect(() => key(DNSKEY(text))).toThrow('DNSKEY');
+            expect(() => sig(RRSIG(text))).toThrow('RRSIG');
+        }
+    });
+
+    it.each([' ', '\t', '\n', '\r\n'])('ends the salt and the hash of an NSEC3: %j', (s) => {
+        const read = (text: string): string => {
+            try {
+                const rr = new DNSRR_NSEC3(null, text);
+                return `${hex(rr.salt)} ${hex(rr.next_hashed_owner)}`;
+            } catch {
+                return 'refused';
+            }
+        };
+        const good = NSEC3('abcd');
+        expect(read(good)).toMatch(/^abcd [0-9a-f]{40}$/);
+        expect(read(NSEC3(`ab${s}cd`))).not.toBe(read(good));
+        expect(read(good.replace('01234567', `01234567${s}`))).not.toBe(read(good));
     });
 });
 
