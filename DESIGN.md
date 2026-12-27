@@ -374,6 +374,7 @@ captures the high-level milestones.
 | v0.20.0 | Released with dnsdata-go and dnsdata-rs 0.20.0. `dnsview -transport udp\|dot\|doh` validates against one DoT or DoH server as well as plain DNS (`net_resolver`); the library is unchanged | UP-023 |
 | v0.21.0 | Security release, with dnsdata-go and dnsdata-rs 0.21.0. The verifier uses only the keys it verified, accepts in denial and wildcard proofs only the records that prove them, and reports what was signed; some answers get a different verdict | UF-020 – UF-023 |
 | v0.22.0 | Security release, with dnsdata-go and dnsdata-rs 0.22.0. The work of one validation is limited: at most 3,000 signature checks (`sig-check-limit`) and 3,000 NSEC3 hashes, no NSEC3 with more than 50 iterations in a proof, and each answer judged by itself. A truncated response is an error, not a verdict, and the clients try the next server (MUST 12a); a DNSKEY that is not a zone key verifies no signature; queries of type DS and RRSIG, and names below a top-level domain that does not exist, get the right verdict; the text of records is read as dnsdata-go reads it | UF-024 – UF-035 |
+| v0.23.0 | Released with dnsdata-go and dnsdata-rs 0.23.0. Signatures that verified can be remembered across `validate()` calls (`VerifierOptions.verifiedSignatures`, opt-in), so that validating a number of names one after another computes each of them once; every `Result` is the same (SHOULD 13a) | UP-027 |
 
 Coordinated with mailsec-probe Phase 3.0 (target: mailsec-probe v0.1.0
 → v0.3.0).

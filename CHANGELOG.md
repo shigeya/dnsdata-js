@@ -12,7 +12,7 @@ co-developed under the model described in
 "is your TS verifier as featureful as the Go one of the same
 version?" question answerable at a glance.
 
-## [Unreleased]
+## [0.23.0] — 2026-12-28
 
 ### Added
 
