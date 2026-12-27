@@ -113,7 +113,7 @@ export class SigChecker {
             key.get_wire_body(builder);
             return builder.build();
         });
-        this.keys.set(canonical_name(name), { ...NO_KEYS, id: this.content_id(name, rdatas), trusted: ksks });
+        this.keys.set(canonical_name(name), { ...NO_KEYS, id: this.content_id(name, { parts: rdatas, all: true }), trusted: ksks });
     }
 
     // set_keys sets the keys of the zone named name: the DNSKEY RRset there
@@ -233,10 +233,10 @@ export class SigChecker {
     }
 
     // content_id names the set of parts at owner. The order of the parts and
-    // repeated ones make no difference. With null parts the name is one that
-    // no other set has.
-    private content_id(owner: string, parts: readonly Uint8Array[] | null): string {
-        if (parts === null) {
+    // repeated ones make no difference. When they are not all, the name is
+    // one that no other set has.
+    private content_id(owner: string, { parts, all }: Content): string {
+        if (!all) {
             this.unnamed++;
             return `unnamed-${this.unnamed}`;
         }
@@ -256,36 +256,47 @@ export class SigChecker {
 // content_of returns.
 const CONTENT_PREFIX_OCTETS = 4;
 
-// content_of returns the class, RDLENGTH and RDATA octets of each record of
-// rrset, or null when one cannot be encoded.
-function content_of(z: DNSSecZone, rrset: readonly ResourceRecord[]): Uint8Array[] | null {
-    const out: Uint8Array[] = [];
+// Content is what an RRset is made of.
+interface Content {
+    readonly parts: readonly Uint8Array[]; // the class, RDLENGTH and RDATA octets of each record
+    readonly all:   boolean;               // false when they stop at a record that cannot be encoded
+}
+
+// content_of returns the content of rrset, records of z.
+function content_of(z: DNSSecZone, rrset: readonly ResourceRecord[]): Content {
+    const parts: Uint8Array[] = [];
     for (const rr of rrset) {
         const builder = new WireBuilder();
         builder.append_uint16(rr.rrclass);
         try {
             rr.get_wire_body(builder, z.get_registry());
         } catch {
-            return null;
+            return { parts, all: false };
         }
-        if (builder.length < CONTENT_PREFIX_OCTETS) return null;
-        out.push(builder.build());
+        if (builder.length < CONTENT_PREFIX_OCTETS) return { parts, all: false };
+        parts.push(builder.build());
     }
-    return out;
+    return { parts, all: true };
+}
+
+// owner_octets_of returns the octets of owner in wire form, or the most a name
+// can have (RFC 1035 §2.3.4) when it has none.
+function owner_octets_of(owner: string): number {
+    try {
+        return domain_name2wire(owner).length;
+    } catch {
+        return 255;
+    }
 }
 
 // cost_of returns what each check over the RRset at owner with that content
 // counts, by the size of its records in the form that is signed (RFC 4034
-// §3.1.8.1). One that cannot be encoded gets no check as far as a hash.
-function cost_of(owner: string, content: readonly Uint8Array[] | null): number {
+// §3.1.8.1). One that cannot be encoded gets no check as far as a signature,
+// but what was encoded of it counts as well.
+function cost_of(owner: string, content: Content): number {
     const fixed_octets = 10; // type, class, original TTL and RDLENGTH
-    let owner_octets: number;
-    try {
-        owner_octets = domain_name2wire(owner).length;
-    } catch {
-        return 1;
-    }
-    const octets = (content ?? []).reduce(
+    const owner_octets = owner_octets_of(owner);
+    const octets = content.parts.reduce(
         (sum, part) => sum + owner_octets + fixed_octets + part.length - CONTENT_PREFIX_OCTETS, 0);
     return Math.max(1, Math.ceil(octets / SIG_CHECK_OCTETS));
 }

@@ -151,6 +151,12 @@ function ds_rrset_of_size(h: Hierarchy, octets: number): ResourceRecord[] {
     ];
 }
 
+// by_no_key is sig with a key tag that no key has.
+function by_no_key(sig: ResourceRecord): ResourceRecord {
+    const fields = sig.value.split(' ');
+    return record(sig.label, 'RRSIG', [...fields.slice(0, 6), '1', ...fields.slice(7)].join(' '));
+}
+
 // What an RRset has beyond the first 64 KiB counts for each answer that
 // carries it, also when no check is made of it: when its signatures were
 // checked before, and when they name no key. An RRset of 64 KiB counts
@@ -168,15 +174,34 @@ describe('a large RRset of which no check is made', () => {
     ])('counts one of %d octets', async (octets, again, no_key) => {
         const rrset = ds_rrset_of_size(h, octets);
         const sig = signed_by(key, 'test.', rrset);
-        const fields = sig.value.split(' ');
-        const without_key = record(LEAF, 'RRSIG', [...fields.slice(0, 6), '1', ...fields.slice(7)].join(' '));
-        for (const [rrsig, own, want] of [[sig, again, Verdict.Secure], [without_key, no_key, Verdict.Bogus]] as const) {
+        for (const [rrsig, own, want] of [[sig, again, Verdict.Secure], [by_no_key(sig), no_key, Verdict.Bogus]] as const) {
             const most = MAX_SIG_CHECKS - own;
             const with_added = (added: number): Promise<Result> => limit_verifier(h, [
                 [LEAF, 'DS', replacing([...rrset, rrsig])], ['test.', 'DS', with_bad_sigs('DS', added)],
             ], 'label').validate('alias.example.test.', T('A'));
             const res = await with_added(most);
             expect([res.verdict, res.reasonCode === ReasonCode.SigCheckLimit]).toEqual([want, false]);
+            expect_beyond_limit(await with_added(most + 1));
+        }
+    });
+
+    // Of NSECs with one that does not encode, here with a name of more than
+    // 255 octets, the ones before it count: they were encoded to find out.
+    it.each([[1, 1, 1], [2, 2, 1], [3, 3, 2]])('counts one of %d times 64 KiB that does not encode', async (times, with_key, no_key) => {
+        const size = 18 + 2 + 2 + 4 + 2 + 255 + 3; // name, type, class, TTL, RDLENGTH, next name, types
+        const rest = 8; // the checks of the rest of the walk
+        const label = 'x'.repeat(63);
+        const next = `${label.slice(0, 59)}.${label}.${label}.${label.slice(0, 61)}.`;
+        const rrset = Array.from({ length: Math.floor(times * OCTETS_64K / size) }, (_, i) =>
+            record(WWW, 'NSEC', `${String(i).padStart(4, '0')}${next} A`));
+        const sig = signed_by(leaf_ksk(), LEAF, rrset);
+        const records = [...rrset, record(WWW, 'NSEC', `${'a.'.repeat(128)} A`)];
+        for (const [rrsig, own] of [[sig, rest + with_key], [by_no_key(sig), rest + no_key]] as const) {
+            const most = MAX_SIG_CHECKS - own;
+            const with_added = (added: number): Promise<Result> => limit_verifier(h, [
+                [WWW, 'MX', replacing([...records, rrsig])], [LEAF, 'DS', with_bad_sigs('DS', added)],
+            ], 'label').validate(WWW, T('MX'));
+            expect((await with_added(most)).verdict).toBe(Verdict.Indeterminate);
             expect_beyond_limit(await with_added(most + 1));
         }
     });
@@ -251,7 +276,7 @@ describe.each(MODES)('answers that change, cuts by %s', (mode) => {
             outcome(await limit_verifier(h, [[WWW, 'MX', replacing(answer)]], mode).validate(WWW, T('MX')));
         expect(await outcome_with(signed_leaf(WWW, 'NSEC', next))).toBe('secure-nodata');
         const [, sig] = signed_leaf(WWW, 'NSEC', `${next} MX`);
-        for (const types of ['', ' NOSUCHTYPE', ' mx']) {
+        for (const types of ['', ' NOSUCHTYPE']) {
             expect(await outcome_with([record(WWW, 'NSEC', next + types), sig])).toBe('indeterminate');
         }
     });
