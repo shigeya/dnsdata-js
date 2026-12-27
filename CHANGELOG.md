@@ -12,7 +12,7 @@ co-developed under the model described in
 "is your TS verifier as featureful as the Go one of the same
 version?" question answerable at a glance.
 
-## [Unreleased]
+## [0.22.0] — 2026-12-27
 
 A security release, together with dnsdata-go and dnsdata-rs: DNS responses
 made for the purpose could keep a CPU busy for seconds, or for minutes, in one
