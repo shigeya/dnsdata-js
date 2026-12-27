@@ -33,6 +33,13 @@ export function is_eddsa_algorithm(algorithm: number): boolean {
     return algorithm === AlgoED25519 || algorithm === AlgoED448;
 }
 
+// is_rsa_algorithm reports whether algorithm is one of the DNSSEC RSA
+// algorithms DNSKey.verify implements (RFC 3110, RFC 5155 §2, RFC 5702).
+export function is_rsa_algorithm(algorithm: number): boolean {
+    return algorithm === AlgoRSASHA1 || algorithm === AlgoRSASHA1NSEC3SHA1 ||
+        algorithm === AlgoRSASHA256 || algorithm === AlgoRSASHA512;
+}
+
 // ecdsa_curve returns the JWK curve name for a DNSSEC ECDSA
 // algorithm. Throws for non-ECDSA inputs so callers don't silently
 // fall through to an unrelated curve.

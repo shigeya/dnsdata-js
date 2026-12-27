@@ -14,12 +14,11 @@ const NXDOMAIN = 'secure-nxdomain';
 const UNPROVEN = 'indeterminate';
 const NO_DS = 'insecure no-ds ';
 const OPT_OUT = 'insecure opt-out ';
-const DS_AT_CHILD = 'bogus no-rrsig child.test.';
 
-// [qname, qtype, outcome with NSEC, NSEC3, NSEC3 Opt-Out, and with
-// cutDiscovery 'signer' where it differs]. Under Opt-Out a name whose
-// next closer name is only covered is Insecure (RFC 5155 §9.2).
-const HONEST: ReadonlyArray<readonly [string, string, string, string, string, string?]> = [
+// [qname, qtype, outcome with NSEC, NSEC3, NSEC3 Opt-Out], the same with
+// either cutDiscovery. Under Opt-Out a name whose next closer name is only
+// covered is Insecure (RFC 5155 §9.2).
+const HONEST: ReadonlyArray<readonly [string, string, string, string, string]> = [
     ['www.test.', 'A', SECURE, SECURE, SECURE],
     ['www.test.', 'TXT', NODATA, NODATA, NODATA],
     ['www.test.', 'DS', NODATA, NODATA, NODATA],
@@ -67,9 +66,16 @@ const HONEST: ReadonlyArray<readonly [string, string, string, string, string, st
     ['child.test.', 'A', SECURE, SECURE, SECURE],
     ['child.test.', 'NS', SECURE, SECURE, SECURE],
     ['child.test.', 'MX', NODATA, NODATA, NODATA],
-    // Known limit: the label walk has gone on into the child when it asks
-    // for the DS as the answer, and finds it signed by the parent.
-    ['child.test.', 'DS', DS_AT_CHILD, DS_AT_CHILD, DS_AT_CHILD, SECURE],
+    // The DS is data of the parent (RFC 4035 §2.4).
+    ['child.test.', 'DS', SECURE, SECURE, SECURE],
+    ['s.deep.test.', 'DS', SECURE, SECURE, SECURE],
+    ['test.', 'DS', SECURE, SECURE, SECURE],
+    // An RRSIG is not signed itself (RFC 4035 §2.2).
+    ['www.test.', 'RRSIG', UNPROVEN, UNPROVEN, UNPROVEN],
+    ['child.test.', 'RRSIG', UNPROVEN, UNPROVEN, UNPROVEN],
+    ['www.child.test.', 'RRSIG', UNPROVEN, UNPROVEN, UNPROVEN],
+    ['.', 'RRSIG', UNPROVEN, UNPROVEN, UNPROVEN],
+    ['nope.test.', 'RRSIG', NXDOMAIN, NXDOMAIN, OPT_OUT + 'nope.test.'],
     ['www.child.test.', 'A', SECURE, SECURE, SECURE],
     ['www.child.test.', 'MX', NODATA, NODATA, NODATA],
     ['nope.child.test.', 'A', NXDOMAIN, NXDOMAIN, OPT_OUT + 'nope.child.test.'],
@@ -83,15 +89,16 @@ const HONEST: ReadonlyArray<readonly [string, string, string, string, string, st
     ['v.vent.test.', 'A', NO_DS + 'v.vent.test.', NO_DS + 'v.vent.test.', OPT_OUT + 'vent.test.'],
     ['a.u.w.test.', 'A', NO_DS + 'u.w.test.', NO_DS + 'u.w.test.', OPT_OUT + 'u.w.test.'],
     ['a.sub.child.test.', 'A', NO_DS + 'sub.child.test.', NO_DS + 'sub.child.test.', OPT_OUT + 'sub.child.test.'],
-    // The root and the names below it. With NSEC, a name whose closest
-    // encloser is the root is not proven absent.
+    // The root and the names below it, whose closest encloser it may be.
     ['.', 'NS', SECURE, SECURE, SECURE],
     ['.', 'MX', NODATA, NODATA, NODATA],
     ['.', 'DS', NODATA, NODATA, NODATA],
     ['test.', 'SOA', SECURE, SECURE, SECURE],
     ['test.', 'MX', NODATA, NODATA, NODATA],
-    ['nope.', 'A', UNPROVEN, NXDOMAIN, OPT_OUT + 'nope.'],
-    ['a.nope.', 'A', UNPROVEN, NXDOMAIN, OPT_OUT + 'nope.'],
+    ['nope.', 'A', NXDOMAIN, NXDOMAIN, OPT_OUT + 'nope.'],
+    ['a.nope.', 'A', NXDOMAIN, NXDOMAIN, OPT_OUT + 'nope.'],
+    ['zz.', 'A', NXDOMAIN, NXDOMAIN, OPT_OUT + 'zz.'],
+    ['nope.', 'DS', NXDOMAIN, NXDOMAIN, OPT_OUT + 'nope.'],
     ['unsigned.', 'A', NO_DS + 'unsigned.', NO_DS + 'unsigned.', OPT_OUT + 'unsigned.'],
     ['www.unsigned.', 'A', NO_DS + 'unsigned.', NO_DS + 'unsigned.', OPT_OUT + 'unsigned.'],
 ];
@@ -134,10 +141,7 @@ describe.each(MODES)('denial proofs, cutDiscovery %s', (mode) => {
         const w = build_denial_zones(kind);
         const column = 2 + DENIAL_KINDS.indexOf(kind);
 
-        const cases = HONEST.map((row): [string, string, string] => {
-            const by_signer = mode === 'signer' ? row[5] : undefined;
-            return [row[0], row[1], by_signer ?? row[column] ?? ''];
-        });
+        const cases = HONEST.map((row): [string, string, string] => [row[0], row[1], row[column]]);
 
         it.each(cases)('gives the outcome of the authority\'s answer for %s %s: %s', async (qname, qtype, want) => {
             expect(outcome(await validate(w, w.auth, mode, qname, qtype))).toBe(want);

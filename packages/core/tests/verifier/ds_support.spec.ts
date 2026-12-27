@@ -30,6 +30,12 @@ function ds_for(key: DNSKey, algorithm: number, digestType: number): string {
     return `${key.key_tag} ${algorithm} ${digestType} ${digest.toString('hex')}`;
 }
 
+// ds_sha1 renders the SHA-1 DS for key.
+function ds_sha1(key: DNSKey): string {
+    const digest = crypto.createHash('sha1').update(Buffer.from(key.get_ds_digest_data())).digest();
+    return `${key.key_tag} ${key.algorithm} 1 ${digest.toString('hex')}`;
+}
+
 // add_unimplemented_key adds a KSK of an algorithm the library does not
 // implement to child's DNSKEY rrset, with an RRSIG over the rrset under
 // it (random bytes: it cannot be checked), and returns the key.
@@ -67,6 +73,18 @@ const cases: Array<[string, DSSetup, Verdict, ReasonCode | undefined]> = [
     ['usable DS after one of an unknown digest type', (c) => [
         ds_for(c.ksk, c.ksk.algorithm, UNKNOWN_DIGEST_TYPE),
         ds_for(c.ksk, c.ksk.algorithm, DIGEST_SHA256),
+    ], Verdict.Secure, undefined],
+    ['SHA-1 only', (c) => [ds_sha1(c.ksk)], Verdict.Secure, undefined],
+    ['SHA-1 and SHA-256', (c) => [ds_sha1(c.ksk), ds_for(c.ksk, c.ksk.algorithm, DIGEST_SHA256)],
+        Verdict.Secure, undefined],
+    // RFC 4509 §3: the SHA-1 one is ignored where a SHA-256 one is there.
+    ['SHA-1 beside a SHA-256 matching no key', (c) => {
+        const other = make_zone(CHILD_ZONE);
+        return [ds_sha1(c.ksk), ds_for(other.ksk, other.ksk.algorithm, DIGEST_SHA256)];
+    }, Verdict.Bogus, ReasonCode.DSMismatch],
+    // A SHA-256 one that cannot be used does not take the SHA-1 one away.
+    ['SHA-1 beside a SHA-256 of an unknown algorithm', (c) => [
+        ds_for(c.ksk, UNKNOWN_DS_ALGORITHM, DIGEST_SHA256), ds_sha1(c.ksk),
     ], Verdict.Secure, undefined],
     ['usable DS matching no key beside an unknown one', (c) => {
         const other = make_zone(CHILD_ZONE);

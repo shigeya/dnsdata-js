@@ -8,7 +8,7 @@ import { DNSKey, DNSRR_NSEC3 } from '../../../src/dnssec/dnssec_rr';
 import { DNSSecZone } from '../../../src/dnssec/dnssec_zone';
 import { register_dnssec_handlers_into } from '../../../src/dnssec/handlers';
 import * as signer from '../../../src/dnssec/signer';
-import { verifies_in } from '../../../src/verifier/negative';
+import { SigChecker } from '../../../src/verifier/sig_checks';
 import { base32hex_encode } from '../../../src/wire/rdata_decoder';
 import { ResourceRecord } from '../../../src/zone/dns_zone';
 import { Registry } from '../../../src/zone/registry';
@@ -35,7 +35,7 @@ it('takes a check that cannot be carried out as not verified', () => {
     add('NSEC', 'a.test. NS SOA RRSIG NSEC DNSKEY');
     add('RRSIG', `NSEC ${UNSUPPORTED_ALGORITHM} 1 3600 20300101000000 20200101000000 ${key.key_tag} test. AQIDBA==`);
     expect(() => zone.verify_rrset('test.', T('NSEC'))).toThrow('unsupported algorithm');
-    expect(verifies_in(zone, 'test.', 'test.', T('NSEC'))).toBe(false);
+    expect(new SigChecker().verifies_in(zone, 'test.', 'test.', T('NSEC'))).toBe(false);
 });
 
 // The same for an NSEC3. No signer makes one at a wildcard, so this one is

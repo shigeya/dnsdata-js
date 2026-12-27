@@ -4,7 +4,6 @@
 
 import { DNSRR_NSEC3 } from '../dnssec/dnssec_rr';
 import { type Nsec3Candidate } from './negative';
-import { Result } from './result';
 
 // The largest number of NSEC3 hashes computed during one validate() call.
 // Names are hashed before a signature is checked, with the parameters of
@@ -14,8 +13,9 @@ import { Result } from './result';
 // set of parameters, and a name is hashed for the zone it is in, so the
 // names are the query name, its ancestors up to the root and a wildcard, at
 // most 129 for the 127 labels a name can have, at each of the
-// 1 + MAX_ALIAS_HOPS names of an alias chain: 1,419 hashes in all.
-const MAX_NSEC3_HASHES = 1500;
+// 1 + MAX_ALIAS_HOPS names of an alias chain: 1,419 hashes in all, and twice
+// as many while a zone replaces its parameters and has both sets.
+const MAX_NSEC3_HASHES = 3000;
 
 // The only NSEC3 hash algorithm defined, SHA-1 (RFC 5155 §11).
 export const NSEC3_HASH_SHA1 = 1;
@@ -121,23 +121,4 @@ export class Nsec3Set {
         }
         return out;
     }
-}
-
-// The hashes of each validate() call in progress, keyed by the Result it
-// builds, so that they stay out of the Result itself (and its JSON).
-const of_result = new WeakMap<Result, Nsec3Hashes>();
-
-// nsec3_hashes returns the hashes of the validate() call that builds
-// result.
-export function nsec3_hashes(result: Result): Nsec3Hashes {
-    const started = of_result.get(result);
-    if (started) return started;
-    const hashes = new Nsec3Hashes();
-    of_result.set(result, hashes);
-    return hashes;
-}
-
-// end_nsec3_hashes drops the hashes of result.
-export function end_nsec3_hashes(result: Result): void {
-    of_result.delete(result);
 }

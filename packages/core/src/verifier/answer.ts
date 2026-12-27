@@ -11,15 +11,17 @@ import { ResourceRecord } from '../zone/dns_zone';
 import { Answer, AnswerRecord } from './result';
 import { VerifierError } from './errors';
 import { type Verifier, error_message } from './verifier';
+import { type SigChecker } from './sig_checks';
 import { rfc3339 } from './sigcheck';
-import { signed_name, signed_rdata, signed_ttl, signed_value, verified_sigs } from './signed';
+import { signed_name, signed_rdata, signed_ttl, signed_value } from './signed';
 
 // build_answer describes the (qname, qtype) RRset of z, the zone named
 // zone_name, which has just verified, with every RRSIG over it by
 // zone_name that verifies on its own. It holds what those cover: a record
 // received twice, in whatever words, is in it once (RFC 4034 §6.3).
-export function build_answer(v: Verifier, z: DNSSecZone, zone_name: string, qname: string, qtype: number): Answer {
-    const sigs = verified_sigs(z, zone_name, qname, qtype);
+export function build_answer(v: Verifier, z: DNSSecZone, zone_name: string, qname: string, qtype: number,
+                             checker: SigChecker): Answer {
+    const sigs = checker.verified(z, zone_name, qname, qtype);
     const all = z.find_rrset(qname, qtype).map((rr) => answer_record(v, z, rr, sigs));
     const records = all.filter((r, i) => all.findIndex((first) => first.rdata === r.rdata) === i);
     const signatures = sigs.map((sig) => ({

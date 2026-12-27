@@ -3,9 +3,8 @@
 // the text and the TTL the record was received with.
 // Ports dnsdata-go `verifier/signed.go`.
 
-import { DNSSecZone, KeyVerifyMode } from '../dnssec/dnssec_zone';
+import { DNSSecZone } from '../dnssec/dnssec_zone';
 import { RRSig } from '../dnssec/rrsig';
-import { SigStatus } from '../dnssec/sigcheck';
 import { StringToRRType } from '../types/dns_type_table';
 import { ascii_lower, canonical_name } from '../wire/canonical_name';
 import { WireBuilder } from '../wire/dns_wire_util';
@@ -59,15 +58,8 @@ function spelled_as(signed: string, received: string): string {
     return ascii_lower(received) === ascii_lower(signed) ? received : signed;
 }
 
-// verified_sigs returns the RRSIGs over the (owner, rrtype) RRset of z, the
-// zone named zone_name, that zone_name made and that verify.
-export function verified_sigs(z: DNSSecZone, zone_name: string, owner: string, rrtype: number): RRSig[] {
-    return z.find_rrsigs(owner, rrtype, zone_name)
-        .filter((sig) => z.check_rrsig(owner, rrtype, sig, KeyVerifyMode.None).status === SigStatus.Verified);
-}
-
 // signed_ttl returns ttl, as received, or the longest time one of sigs, the
-// verified_sigs of the record, lets it be used if that is shorter: its
+// verified ones over the record, lets it be used if that is shorter: its
 // original TTL, and no longer than until it expires (RFC 4035 §5.3.3).
 export function signed_ttl(v: Verifier, ttl: number, sigs: readonly RRSig[]): number {
     const now = Math.floor(v.now().getTime() / MILLISECONDS_PER_SECOND);

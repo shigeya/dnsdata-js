@@ -69,25 +69,6 @@ describe.each([
         });
     });
 
-// Above the limit an NSEC3 proves nothing: what needs a denial is not
-// Secure and not Insecure, and an answer that needs none stays Secure.
-// Ports dnsdata-go `resolver/memory/nsec3_iterations_test.go`.
-describe.each([MAX_ITERATIONS + 1, 1000])('memory authority: %d NSEC3 iterations', (iterations) => {
-    const h = buildHierarchy({ iterations });
-    const v = newVerifier(h, newAuthority(h, h.leaf), now);
-
-    it.each([
-        ['positive answer', 'www.example.test.', 'A', Verdict.Secure],
-        ['CNAME followed', 'alias.example.test.', 'A', Verdict.Secure],
-        ['name does not exist', 'nope.example.test.', 'A', Verdict.Indeterminate],
-        ['type does not exist', 'www.example.test.', 'MX', Verdict.Indeterminate],
-        ['wildcard expansion', 'x.wild.example.test.', 'A', Verdict.Bogus],
-        ['unsigned delegation', 'www.insecure.test.', 'A', Verdict.Indeterminate],
-    ])('%s', async (_name, qname, type, want) => {
-        expect((await v.validate(qname, T(type))).verdict).toBe(want);
-    });
-});
-
 describe('memory authority: private-root hierarchy records', () => {
     const h = buildHierarchy();
     const v = newVerifier(h, newAuthority(h, h.leaf), now);

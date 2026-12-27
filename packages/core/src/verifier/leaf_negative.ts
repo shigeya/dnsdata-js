@@ -18,10 +18,10 @@ import {
     nsec_shows_empty_non_terminal,
     nsec3_denies_type,
     opt_out_span,
-    verifies_in,
 } from './negative';
-import { Nsec3Hashes, Nsec3Set } from './nsec3_hashes';
+import { Nsec3Set } from './nsec3_hashes';
 import { qtype_mnemonic } from './verifier';
+import { Work } from './work';
 
 const TYPE_NSEC  = StringToRRType('NSEC');
 const TYPE_NSEC3 = StringToRRType('NSEC3');
@@ -33,15 +33,16 @@ const TYPE_NSEC3 = StringToRRType('NSEC3');
 // NSEC shows that wildcard to be an empty non-terminal itself). For a
 // QTYPE or Meta-TYPE, which no bitmap lists, only the proofs that there are
 // no records at all count (nsec_denies_type).
-export function prove_no_data_with_nsec(z: DNSSecZone, zone_name: string, qname: string, qtype: number): string | null {
+export function prove_no_data_with_nsec(z: DNSSecZone, zone_name: string, qname: string, qtype: number,
+                                        work: Work = new Work()): string | null {
     const cands = nsec_candidates(z);
-    const match = find_nsec(z, zone_name, cands,
+    const match = find_nsec(z, zone_name, cands, work,
         c => nsec_denies_type(c, zone_name, qname, qtype));
     if (match) {
         return `NSEC at ${match.owner} asserts qname exists without ${qtype_mnemonic(qtype)}`;
     }
 
-    const covering = find_nsec(z, zone_name, cands, c => nsec_covers(c, zone_name, qname));
+    const covering = find_nsec(z, zone_name, cands, work,c => nsec_covers(c, zone_name, qname));
     if (!covering) return null;
     if (nsec_shows_empty_non_terminal(covering, qname)) {
         return `NSEC at ${covering.owner} covers empty non-terminal ${qname} (next name ${covering.nsec.next_domain} is below it)`;
@@ -50,7 +51,7 @@ export function prove_no_data_with_nsec(z: DNSSecZone, zone_name: string, qname:
     const ce = closest_encloser_nsec(qname, covering.owner, covering.nsec.next_domain);
     if (ce === '') return null;
     const wildcard = wildcard_at(ce);
-    const wc = find_nsec(z, zone_name, cands,
+    const wc = find_nsec(z, zone_name, cands, work,
         c => nsec_denies_type(c, zone_name, wildcard, qtype) ||
             (nsec_covers(c, zone_name, wildcard) && nsec_shows_empty_non_terminal(c, wildcard)));
     if (!wc) return null;
@@ -62,18 +63,18 @@ export function prove_no_data_with_nsec(z: DNSSecZone, zone_name: string, qname:
 // wildcard NODATA (RFC 5155 §8.7: closest-encloser proof plus an NSEC3
 // matching *.<ce> without qtype).
 export function prove_no_data_with_nsec3(z: DNSSecZone, zone_name: string, qname: string, qtype: number,
-                                         hashes: Nsec3Hashes = new Nsec3Hashes()): Denial | null {
-    const nsec3s = new Nsec3Set(nsec3_candidates(z), hashes);
+                                         work: Work = new Work()): Denial | null {
+    const nsec3s = new Nsec3Set(nsec3_candidates(z), work.hashes);
     for (const c of nsec3s.matching(qname)) {
-        if (!nsec3_denies_type(c, zone_name, qname, qtype) || !verifies_in(z, zone_name, c.owner, TYPE_NSEC3)) continue;
+        if (!nsec3_denies_type(c, zone_name, qname, qtype) || !work.sigs.verifies_in(z, zone_name, c.owner, TYPE_NSEC3)) continue;
         return { reason: `NSEC3 at ${c.owner} asserts qname exists without ${qtype_mnemonic(qtype)}` };
     }
 
-    const proof = closest_encloser_proof_nsec3(z, zone_name, nsec3s, qname);
+    const proof = closest_encloser_proof_nsec3(z, zone_name, nsec3s, qname, work);
     if (!proof) return null;
     const wildcard = wildcard_at(proof.ce);
     for (const c of nsec3s.matching(wildcard)) {
-        if (!nsec3_denies_type(c, zone_name, wildcard, qtype) || !verifies_in(z, zone_name, c.owner, TYPE_NSEC3)) continue;
+        if (!nsec3_denies_type(c, zone_name, wildcard, qtype) || !work.sigs.verifies_in(z, zone_name, c.owner, TYPE_NSEC3)) continue;
         return {
             reason: `${describe_ce_proof(proof)}; NSEC3 at ${c.owner} asserts wildcard ${wildcard} exists without ${qtype_mnemonic(qtype)}`,
             span: proof.span,
@@ -90,10 +91,11 @@ export function prove_no_data_with_nsec3(z: DNSSecZone, zone_name: string, qname
 // A covering NSEC whose next name is below qname, or below the wildcard,
 // proves that name to be an empty non-terminal, and an NSEC matching the
 // wildcard proves the wildcard exists; none of them is NXDOMAIN.
-export function prove_nx_domain_with_nsec(z: DNSSecZone, zone_name: string, qname: string): string | null {
+export function prove_nx_domain_with_nsec(z: DNSSecZone, zone_name: string, qname: string,
+                                          work: Work = new Work()): string | null {
     const cands = nsec_candidates(z);
 
-    const covering = find_nsec(z, zone_name, cands, c => nsec_covers(c, zone_name, qname));
+    const covering = find_nsec(z, zone_name, cands, work,c => nsec_covers(c, zone_name, qname));
     if (!covering || nsec_shows_empty_non_terminal(covering, qname)) return null;
 
     // Both endpoints of the covering NSEC exist as zone names, so any
@@ -102,7 +104,7 @@ export function prove_nx_domain_with_nsec(z: DNSSecZone, zone_name: string, qnam
     if (ce === '' || equal_canonical_names(ce, qname)) return null;
     const wildcard = wildcard_at(ce);
 
-    const denial = find_nsec(z, zone_name, cands,
+    const denial = find_nsec(z, zone_name, cands, work,
         c => nsec_covers(c, zone_name, wildcard) && !nsec_shows_empty_non_terminal(c, wildcard));
     if (!denial) return null;
     return `NSEC at ${covering.owner} covers ${qname}, NSEC at ${denial.owner} denies wildcard ${wildcard}`;
@@ -112,14 +114,14 @@ export function prove_nx_domain_with_nsec(z: DNSSecZone, zone_name: string, qnam
 // encloser proof of RFC 5155 §8.4: closest-encloser match, next-closer
 // cover, and wildcard cover.
 export function prove_nx_domain_with_nsec3(z: DNSSecZone, zone_name: string, qname: string,
-                                           hashes: Nsec3Hashes = new Nsec3Hashes()): Denial | null {
-    const nsec3s = new Nsec3Set(nsec3_candidates(z), hashes);
-    const proof = closest_encloser_proof_nsec3(z, zone_name, nsec3s, qname);
+                                           work: Work = new Work()): Denial | null {
+    const nsec3s = new Nsec3Set(nsec3_candidates(z), work.hashes);
+    const proof = closest_encloser_proof_nsec3(z, zone_name, nsec3s, qname, work);
     if (!proof) return null;
 
     // wildcard: "*." + ce, must be covered by some NSEC3.
     const wildcard = wildcard_at(proof.ce);
-    const denial = covering_nsec3(z, zone_name, nsec3s, wildcard);
+    const denial = covering_nsec3(z, zone_name, nsec3s, wildcard, work);
     if (!denial) return null;
     return { reason: `${describe_ce_proof(proof)}; ${denial.owner} covers wildcard ${wildcard}`, span: proof.span };
 }
@@ -127,10 +129,10 @@ export function prove_nx_domain_with_nsec3(z: DNSSecZone, zone_name: string, qna
 // find_nsec returns the first candidate that satisfies pred and whose
 // signature verifies under the keys of z, the zone named zone_name, or
 // null.
-function find_nsec(z: DNSSecZone, zone_name: string, cands: NsecCandidate[],
+function find_nsec(z: DNSSecZone, zone_name: string, cands: NsecCandidate[], work: Work,
                    pred: (c: NsecCandidate) => boolean): NsecCandidate | null {
     for (const c of cands) {
-        if (pred(c) && verifies_in(z, zone_name, c.owner, TYPE_NSEC)) return c;
+        if (pred(c) && work.sigs.verifies_in(z, zone_name, c.owner, TYPE_NSEC)) return c;
     }
     return null;
 }
@@ -155,14 +157,14 @@ function describe_ce_proof(p: Nsec3CEProof): string {
 // a DNAME owner (denies_below), or when either half of the proof is
 // missing.
 export function closest_encloser_proof_nsec3(z: DNSSecZone, zone_name: string, nsec3s: Nsec3Set,
-                                             qname: string): Nsec3CEProof | null {
+                                             qname: string, work: Work): Nsec3CEProof | null {
     for (const a of ancestors_of(qname)) {
-        const match = nsec3s.matching(a).find(c => verifies_in(z, zone_name, c.owner, TYPE_NSEC3));
+        const match = nsec3s.matching(a).find(c => work.sigs.verifies_in(z, zone_name, c.owner, TYPE_NSEC3));
         if (!match) continue;
         if (equal_canonical_names(a, qname) || !denies_below(match.nsec3, zone_name, a)) return null;
         const nc = next_closer_name(qname, a);
         if (nc === '') return null;
-        const cover = covering_nsec3(z, zone_name, nsec3s, nc);
+        const cover = covering_nsec3(z, zone_name, nsec3s, nc, work);
         if (!cover) return null;
         return { ce: a, ceOwner: match.owner, nc, ncOwner: cover.owner, span: opt_out_span(cover, nc) };
     }
@@ -182,16 +184,17 @@ export function is_strict_subdomain(name: string, parent: string): boolean {
 // before one with it.
 export function find_covering_nsec3(z: DNSSecZone, zone_name: string, cands: Nsec3Candidate[],
                                     target: string): Nsec3Candidate | null {
-    return covering_nsec3(z, zone_name, new Nsec3Set(cands, new Nsec3Hashes()), target);
+    const work = new Work();
+    return covering_nsec3(z, zone_name, new Nsec3Set(cands, work.hashes), target, work);
 }
 
-// covering_nsec3 is find_covering_nsec3 over nsec3s, within the hashes of
+// covering_nsec3 is find_covering_nsec3 over nsec3s, within the limits of
 // the validate() call.
 export function covering_nsec3(z: DNSSecZone, zone_name: string, nsec3s: Nsec3Set,
-                               target: string): Nsec3Candidate | null {
+                               target: string, work: Work): Nsec3Candidate | null {
     let opt_out: Nsec3Candidate | null = null;
     for (const c of nsec3s.covering(target)) {
-        if (!verifies_in(z, zone_name, c.owner, TYPE_NSEC3)) continue;
+        if (!work.sigs.verifies_in(z, zone_name, c.owner, TYPE_NSEC3)) continue;
         if (!c.nsec3.has_opt_out()) return c;
         opt_out ??= c;
     }
@@ -200,15 +203,12 @@ export function covering_nsec3(z: DNSSecZone, zone_name: string, nsec3s: Nsec3Se
 
 // closest_encloser_nsec returns the longest name that is a suffix of
 // qname AND a suffix of at least one of {owner, next}. Returns "" if
-// no common ancestor exists (qname disjoint from the NSEC's range
-// owners, which would itself indicate the response is inconsistent).
+// no common ancestor exists: names share at least the root, which is the
+// closest encloser of a name whose top label does not exist.
 export function closest_encloser_nsec(qname: string, owner: string, next: string): string {
-    let best = '';
-    for (const cand of [owner, next]) {
-        const anc = longest_common_ancestor(qname, cand);
-        if (label_count(anc) > label_count(best)) best = anc;
-    }
-    return best;
+    const by_owner = longest_common_ancestor(qname, owner);
+    const by_next = longest_common_ancestor(qname, next);
+    return label_count(by_next) > label_count(by_owner) ? by_next : by_owner;
 }
 
 // ancestors_of returns qname's ancestors in canonical descending order:
@@ -264,12 +264,13 @@ export function canon_labels_trim(name: string): string[] {
 // without qtype (RFC 4035 §5.4, RFC 5155 §8.5), qname is an empty
 // non-terminal, or wildcard NODATA (RFC 4035 §3.1.3.4, RFC 5155 §8.7).
 // Every record used must verify under the keys of z, the zone named
-// zone_name, by an RRSIG whose signer is zone_name (verifies_in).
+// zone_name, by an RRSIG whose signer is zone_name
+// (SigChecker.verifies_in).
 export function prove_no_data(z: DNSSecZone, zone_name: string, qname: string, qtype: number,
-                              hashes: Nsec3Hashes = new Nsec3Hashes()): Denial | null {
-    const nsec = prove_no_data_with_nsec(z, zone_name, qname, qtype);
+                              work: Work = new Work()): Denial | null {
+    const nsec = prove_no_data_with_nsec(z, zone_name, qname, qtype, work);
     if (nsec) return { reason: nsec };
-    return prove_no_data_with_nsec3(z, zone_name, qname, qtype, hashes);
+    return prove_no_data_with_nsec3(z, zone_name, qname, qtype, work);
 }
 
 // prove_nx_domain attempts to prove from z that qname does not exist
@@ -279,8 +280,8 @@ export function prove_no_data(z: DNSSecZone, zone_name: string, qname: string, q
 // lie about NXDOMAIN by suppressing the wildcard answer. The records must
 // verify as in prove_no_data.
 export function prove_nx_domain(z: DNSSecZone, zone_name: string, qname: string,
-                                hashes: Nsec3Hashes = new Nsec3Hashes()): Denial | null {
-    const nsec = prove_nx_domain_with_nsec(z, zone_name, qname);
+                                work: Work = new Work()): Denial | null {
+    const nsec = prove_nx_domain_with_nsec(z, zone_name, qname, work);
     if (nsec) return { reason: nsec };
-    return prove_nx_domain_with_nsec3(z, zone_name, qname, hashes);
+    return prove_nx_domain_with_nsec3(z, zone_name, qname, work);
 }

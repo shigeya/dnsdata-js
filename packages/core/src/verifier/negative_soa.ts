@@ -4,9 +4,9 @@
 import { DNSSecZone } from '../dnssec/dnssec_zone';
 import { StringToRRType } from '../types/dns_type_table';
 import { ResourceRecord } from '../zone/dns_zone';
-import { verifies_in } from './negative';
 import type { NegativeSOA } from './result';
-import { signed_rdata, signed_ttl, verified_sigs } from './signed';
+import type { SigChecker } from './sig_checks';
+import { signed_rdata, signed_ttl } from './signed';
 import type { Verifier } from './verifier';
 
 const TYPE_SOA = StringToRRType('SOA');
@@ -21,13 +21,13 @@ const SOA_MINIMUM_OCTETS = 4;
 // over it verifies (including when the check cannot be carried out):
 // the SOA is not part of the denial proof (RFC 4035 §5.4), so its
 // absence leaves the verdict as it is.
-export function negative_soa(v: Verifier, z: DNSSecZone, zoneName: string): NegativeSOA | undefined {
+export function negative_soa(v: Verifier, z: DNSSecZone, zoneName: string, sigs: SigChecker): NegativeSOA | undefined {
     const rrset = z.find_rrset(zoneName, TYPE_SOA);
     if (rrset.length === 0) return undefined;
     const minimum = soa_minimum(z, rrset[0]);
     if (minimum === undefined) return undefined;
-    if (!verifies_in(z, zoneName, zoneName, TYPE_SOA)) return undefined;
-    const ttl = signed_ttl(v, min_ttl(rrset), verified_sigs(z, zoneName, zoneName, TYPE_SOA));
+    if (!sigs.verifies_in(z, zoneName, zoneName, TYPE_SOA)) return undefined;
+    const ttl = signed_ttl(v, min_ttl(rrset), sigs.verified(z, zoneName, zoneName, TYPE_SOA));
     return { zone: zoneName, ttl, minimum, negativeTtl: Math.min(ttl, minimum) };
 }
 

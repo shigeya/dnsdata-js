@@ -1,8 +1,7 @@
 // Wildcard-synthesised positive answer support.
 // Ports dnsdata-go `verifier/wildcard.go`.
 
-import { DNSSecZone, KeyVerifyMode } from '../dnssec/dnssec_zone';
-import { SigStatus } from '../dnssec/sigcheck';
+import { DNSSecZone } from '../dnssec/dnssec_zone';
 import { StringToRRType } from '../types/dns_type_table';
 import { last_n_labels, rrsig_labels, wildcard_at } from '../dnssec/dnssec_util';
 import { HopOutcome, Result, SigCheck, WildcardInfo } from './result';
@@ -15,12 +14,13 @@ import {
     nsec3_candidates,
     opt_out_outcome,
     opt_out_span,
-    verifies_in,
 } from './negative';
-import { Nsec3Hashes, Nsec3Set, nsec3_hashes } from './nsec3_hashes';
+import { Nsec3Set } from './nsec3_hashes';
 import { ReasonCode, bogus_outcome } from './reason';
+import { SigChecker } from './sig_checks';
 import { add_zone_sigs } from './sigcheck';
 import { type Verifier } from './verifier';
+import { Work, work_of } from './work';
 
 const TYPE_NSEC = StringToRRType('NSEC');
 
@@ -44,8 +44,9 @@ export interface WildcardCheck {
 // the chain ends above the data that was not authenticated.
 export function proven_wildcard(v: Verifier, z: DNSSecZone, zone_name: string, owner: string, rrtype: number,
                                 sigs: readonly SigCheck[], result: Result): WildcardCheck {
-    const wc = detect_wildcard(z, owner, rrtype, zone_name);
-    const proof = wc && prove_qname_non_existence(z, zone_name, wc.nextCloser, nsec3_hashes(result));
+    const work = work_of(result);
+    const wc = detect_wildcard(z, owner, rrtype, zone_name, work.sigs);
+    const proof = wc && prove_qname_non_existence(z, zone_name, wc.nextCloser, work);
     if (proof?.span) return { failed: opt_out_outcome(proof.span) };
     add_zone_sigs(v, result, zone_name, sigs);
     if (!wc) return {};
@@ -74,12 +75,11 @@ export function proven_wildcard(v: Verifier, z: DNSSecZone, zone_name: string, o
 // verifying the non-existence of the next-closer name) when synthesis
 // is observed.
 export function detect_wildcard(z: DNSSecZone, qname: string, qtype: number,
-                                signer?: string): Omit<WildcardInfo, 'proofReason'> | null {
-    const verified = z.check_rrset(qname, qtype, KeyVerifyMode.None, signer)
-        .filter((r) => r.status === SigStatus.Verified)
-        .map((r) => r.rrsig.labels);
+                                signer?: string,
+                                sigs: SigChecker = new SigChecker()): Omit<WildcardInfo, 'proofReason'> | null {
+    const verified = sigs.verified(z, signer, qname, qtype);
     if (verified.length === 0) return null;
-    const labels = Math.max(...verified);
+    const labels = Math.max(...verified.map((sig) => sig.labels));
     if (labels >= rrsig_labels(qname)) return null;
     const closest = last_n_labels(qname, labels);
     return {
@@ -107,16 +107,16 @@ export function detect_wildcard(z: DNSSecZone, qname: string, qtype: number,
 // Returns the proof with a short, human-readable reason, or null when no
 // usable proof is present.
 export function prove_qname_non_existence(z: DNSSecZone, zone_name: string, next_closer: string,
-                                          hashes: Nsec3Hashes = new Nsec3Hashes()): Denial | null {
+                                          work: Work = new Work()): Denial | null {
     // NSEC first.
     for (const c of nsec_candidates(z)) {
         if (!nsec_covers(c, zone_name, next_closer)) continue;
         if (nsec_shows_empty_non_terminal(c, next_closer)) continue;
-        if (!verifies_in(z, zone_name, c.owner, TYPE_NSEC)) continue;
+        if (!work.sigs.verifies_in(z, zone_name, c.owner, TYPE_NSEC)) continue;
         return { reason: `NSEC at ${c.owner} covers next-closer ${next_closer}` };
     }
     // NSEC3.
-    const cover = covering_nsec3(z, zone_name, new Nsec3Set(nsec3_candidates(z), hashes), next_closer);
+    const cover = covering_nsec3(z, zone_name, new Nsec3Set(nsec3_candidates(z), work.hashes), next_closer, work);
     if (!cover) return null;
     return {
         reason: `NSEC3 at ${cover.owner} covers hash of next-closer ${next_closer}`,

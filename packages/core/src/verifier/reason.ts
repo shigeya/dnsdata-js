@@ -15,6 +15,7 @@ import {
 } from './errors';
 import { type Verifier, qtype_mnemonic } from './verifier';
 import { StepKind, emit_rrset_check } from './events';
+import { work_of } from './work';
 import { StringToRRType } from '../types/dns_type_table';
 
 const TYPE_DS     = StringToRRType('DS');
@@ -71,6 +72,9 @@ export enum ReasonCode {
     // A wildcard-synthesised answer lacks the proof that the next closer
     // name does not exist → VerifierBogusError.
     WildcardProofMissing = 'wildcard-proof-missing',
+    // The responses ask for more signature checks than one validation makes
+    // → VerifierBogusError.
+    SigCheckLimit = 'sig-check-limit',
 }
 
 type ErrorFactory = (message: string) => VerifierError;
@@ -169,10 +173,12 @@ export interface RRSetCheck {
 // VerifierError naming the cause.
 export function check_rrset(v: Verifier, z: DNSSecZone, zone_name: string, name: string, rrtype: number,
                             mode: KeyVerifyMode, result: Result): RRSetCheck {
-    const results = z.check_rrset(name, rrtype, mode, zone_name);
+    const checker = work_of(result).sigs;
+    const { results } = checker.check(z, zone_name, name, rrtype, mode);
     const { verified, error } = rrset_verified(results);
     const sigs = sig_checks(name, results);
-    const check: RRSetCheck = verified ? { ok: true, sigs } : { ok: false, code: sig_failure_code(results), sigs };
+    const failure = checker.exhausted ? ReasonCode.SigCheckLimit : sig_failure_code(results);
+    const check: RRSetCheck = verified ? { ok: true, sigs } : { ok: false, code: failure, sigs };
     emit_rrset_check(v, name, step_kind_of(rrtype), check, error !== undefined);
     if (error === undefined) return check;
     const message = `verifier: ${name}/${qtype_mnemonic(rrtype)}: ${error.message}`;

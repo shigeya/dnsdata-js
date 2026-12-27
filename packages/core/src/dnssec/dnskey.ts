@@ -18,6 +18,7 @@ import {
     ecdsa_curve,
     is_ecdsa_algorithm,
     is_eddsa_algorithm,
+    is_rsa_algorithm,
 } from './crypto';
 
 // Base64url encode without padding (for JWK).
@@ -118,17 +119,35 @@ function load_eddsa_public_key(key_data: Uint8Array, algorithm: number): crypto.
     return crypto.createPublicKey({ key: jwk, format: 'jwk' });
 }
 
-// Load RSA public key from RFC 3110 binary format.
-function load_rsa_public_key_rfc3110(key_data: Uint8Array): crypto.KeyObject {
+// Split an RSA public key in the RFC 3110 binary format.
+function split_rsa_key_rfc3110(key_data: Uint8Array): { exponent: Uint8Array; modulus: Uint8Array } {
     let offset = 0;
     let exp_len = key_data[offset++];
     if (exp_len === 0) {
         exp_len = (key_data[offset] << 8) | key_data[offset + 1];
         offset += 2;
     }
-    const exponent = key_data.slice(offset, offset + exp_len);
-    const modulus = key_data.slice(offset + exp_len);
+    return { exponent: key_data.slice(offset, offset + exp_len), modulus: key_data.slice(offset + exp_len) };
+}
 
+// The largest RSA modulus in DNSSEC (RFC 3110 §2, RFC 5702 §2). A signature
+// under a larger key is not checked: the time it takes grows with the size.
+const MAX_RSA_MODULUS_BITS = 4096;
+const BITS_PER_OCTET = 8;
+
+// is_oversized_rsa_key reports whether the modulus of an RSA key has more
+// than MAX_RSA_MODULUS_BITS bits, not counting leading zeros.
+function is_oversized_rsa_key(key_data: Uint8Array): boolean {
+    const { modulus } = split_rsa_key_rfc3110(key_data);
+    const first = modulus.findIndex((octet) => octet !== 0);
+    if (first < 0) return false;
+    const bits = (modulus.length - first) * BITS_PER_OCTET - (Math.clz32(modulus[first]) - 24);
+    return bits > MAX_RSA_MODULUS_BITS;
+}
+
+// Load RSA public key from RFC 3110 binary format.
+function load_rsa_public_key_rfc3110(key_data: Uint8Array): crypto.KeyObject {
+    const { exponent, modulus } = split_rsa_key_rfc3110(key_data);
     const jwk = {
         kty: 'RSA',
         n: base64url_encode(modulus),
@@ -232,7 +251,12 @@ export class DNSKey extends ResourceRecordHandler {
         this._private_key = key;
     }
 
+    // verify reports whether signature is one over data by this key. An RSA
+    // key of more than 4096 bits, the most DNSSEC allows, verifies none, nor
+    // does an ECDSA key one of another length than r || s.
     verify(data: Uint8Array, signature: Uint8Array): boolean {
+        if (is_rsa_algorithm(this.algorithm) && is_oversized_rsa_key(this.key_data)) return false;
+        if (is_ecdsa_algorithm(this.algorithm) && signature.length !== 2 * ecdsa_coord_len(this.algorithm)) return false;
         const pub_key = this.get_public_key();
         if (is_eddsa_algorithm(this.algorithm)) {
             // EdDSA: uses crypto.verify directly (no separate hash step).

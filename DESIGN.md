@@ -259,7 +259,7 @@ Idiom mapping applied:
     (`VerifierOptions.cutDiscovery: 'signer'`; the default `'label'`
     asks for the DS at every label), so that the DS is asked for at the
     zone cuts only; the verdict and `result.chain` are the same as with
-    the label walk (but for the two kinds of query the documentation of
+    the label walk (but for the kind of query the documentation of
     `CutDiscovery` names), and a fallback to it is reported as a `cut-fallback`
     step (dnsdata-go UP-026).
 15. RR types accepted as `number` (16-bit). Matches the Go side's

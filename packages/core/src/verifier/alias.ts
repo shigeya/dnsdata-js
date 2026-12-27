@@ -14,7 +14,8 @@ import { type Verifier, normalize_qname } from './verifier';
 import { ancestors_of, canon_labels_trim } from './leaf_negative';
 import { proven_wildcard } from './wildcard';
 import { min_ttl } from './negative_soa';
-import { signed_rdata, signed_ttl, verified_sigs } from './signed';
+import { signed_rdata, signed_ttl } from './signed';
+import { work_of } from './work';
 
 const TYPE_CNAME = StringToRRType('CNAME');
 const TYPE_DNAME = StringToRRType('DNAME');
@@ -55,7 +56,7 @@ export function try_cname(v: Verifier, currentZone: DNSSecZone, currentName: str
     }
     const wc = proven_wildcard(v, currentZone, currentName, qname, TYPE_CNAME, check.sigs, result);
     if (wc.failed) return wc.failed;
-    const ttl = signed_ttl(v, min_ttl(rrset), verified_sigs(currentZone, currentName, qname, TYPE_CNAME));
+    const ttl = signed_ttl(v, min_ttl(rrset), work_of(result).sigs.verified(currentZone,currentName, qname, TYPE_CNAME));
     return alias_hop('cname', qname, target, currentName, ttl, wc.wildcard);
 }
 
@@ -100,7 +101,7 @@ export function try_dname(v: Verifier, currentZone: DNSSecZone, currentName: str
             return bogus_outcome(anc, `DNAME at ${anc} could not synthesise target for ${qname}`,
                 ReasonCode.AliasTargetInvalid);
         }
-        const ttl = signed_ttl(v, min_ttl(rrset), verified_sigs(currentZone, currentName, anc, TYPE_DNAME));
+        const ttl = signed_ttl(v, min_ttl(rrset), work_of(result).sigs.verified(currentZone,currentName, anc, TYPE_DNAME));
         return alias_hop('dname', anc, synth, currentName, ttl, wc.wildcard);
     }
     return null;
