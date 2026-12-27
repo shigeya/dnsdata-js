@@ -10,6 +10,7 @@ import {
     DoTNoServersError,
     DoTResolverError,
     DoTResponseTooShortError,
+    DoTTruncatedError,
     normalize_dot_addr,
 } from '../../../src/resolver/dot';
 import { parse_message } from '../../../src/wire/dns_message';
@@ -19,6 +20,7 @@ import { TEST_CERT_PEM, TEST_KEY_PEM, TEST_SERVER_NAME } from './fixtures';
 const TYPE_A = 1;
 const CLASS_IN = 1;
 const RCODE_NXDOMAIN = 3;
+const FLAG_TC = 0x0200;
 const TIMEOUT_MS = 2000;
 
 type Responder = (query: Uint8Array) => Uint8Array;
@@ -122,6 +124,19 @@ describe('DoTClient', () => {
         await new Promise((r) => dead.close(r));
         const addr = await start_dot_server((q) => answer_a(q));
         await expect(client(dead_addr, addr).query('www.example.com.', TYPE_A)).resolves.toBeInstanceOf(Uint8Array);
+    });
+
+    // Even with every record there, a reply with the TC flag is that
+    // server's failure.
+    it('takes a truncated reply as a failure of the server', async () => {
+        const truncating = await start_dot_server((q) => answer_a(q, FLAG_TC));
+        const good = await start_dot_server((q) => answer_a(q));
+        const resp = await client(truncating, good).resolve('www.example.com.', TYPE_A);
+        expect(resp.records.map((rr) => rr.value)).toEqual(['192.0.2.1']);
+
+        const err = (await client(truncating).query('www.example.com.', TYPE_A).catch((e: unknown) => e)) as DoTAllServersFailedError;
+        expect(err).toBeInstanceOf(DoTAllServersFailedError);
+        expect(err.cause).toBeInstanceOf(DoTTruncatedError);
     });
 
     it('rejects a reply to another query', async () => {

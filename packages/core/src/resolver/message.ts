@@ -9,10 +9,16 @@ import { RRClassName, RRTypeName } from '../types/dns_type_table';
 import { ResolverResponse } from './response';
 
 // The step of to_response that failed.
-export type ResponseStep = 'parse' | 'rdata decode' | 'construct record';
+export type ResponseStep = 'truncated' | 'parse' | 'rdata decode' | 'construct record';
 
 // Makes the error a client throws for a failed step.
 export type ResponseErrorFactory = (step: ResponseStep, message: string) => Error;
+
+// is_truncated reports whether the TC flag of the DNS header of raw is
+// set.
+export function is_truncated(raw: Uint8Array): boolean {
+    return raw.length >= 4 && (raw[2] & 0x02) !== 0;
+}
 
 // to_response parses raw and returns its answer and authority records
 // in presentation form, with the AD bit and RCODE of its header. The
@@ -20,7 +26,12 @@ export type ResponseErrorFactory = (step: ResponseStep, message: string) => Erro
 // (RFC 4035 §3.1.3); the additional section (glue, EDNS OPT) is
 // ignored. Failures throw the error fail makes, so each client keeps its
 // own error class.
+//
+// A response with the TC flag set is an error whatever it carries:
+// records may be missing from it, and a verifier cannot tell a missing
+// signature or proof from one that does not exist (RFC 2181 §9).
 export function to_response(raw: Uint8Array, fail: ResponseErrorFactory): ResolverResponse {
+    if (is_truncated(raw)) throw fail('truncated', 'the TC flag is set');
     let msg;
     try {
         msg = parse_message(raw);

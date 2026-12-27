@@ -43,6 +43,15 @@ export class DoTIDMismatchError extends DoTResolverError {
     }
 }
 
+// Thrown for a reply with the TC flag set. Records may be missing from
+// it, so the next server is tried.
+export class DoTTruncatedError extends DoTResolverError {
+    public constructor(addr: string) {
+        super(`dot: response truncated: ${addr}`);
+        this.name = 'DoTTruncatedError';
+    }
+}
+
 // Thrown when resolve() cannot parse the response. A non-zero RCODE is
 // not an error.
 export class DoTResponseError extends DoTResolverError {

@@ -239,6 +239,12 @@ Idiom mapping applied:
     algorithm is unsupported on a path that checks signature octets),
     the TS side rejects with `VerifierUnsupportedAlgoError` and puts
     that `Result` in its `.result`.
+12a. A DNS response with the TC bit set gives no verdict, whatever it
+    carries, and is not cached: the DoH, DoT and auth clients take it as
+    a failure of that server and try the next (the auth client first
+    retries a truncated UDP reply over TCP), and when no server answers
+    in full `validate()` rejects with `VerifierResolverError`
+    (dnsdata-go UF-024).
 
 ### SHOULD
 

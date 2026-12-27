@@ -12,8 +12,9 @@
 //     are skipped (UP-022). The caller's AbortSignal bounds the whole
 //     query.
 //   - If the response has the TC (truncation) flag set, the same query
-//     is replayed on TCP per RFC 1035 §4.2.1. TCP is not tried after
-//     UDP timeouts.
+//     is replayed on TCP per RFC 1035 §4.2.1. A TCP response with the
+//     flag is a failure of that server (AuthTruncatedError). TCP is not
+//     tried after UDP timeouts.
 //   - TCP frames are prefixed with a 2-byte big-endian length per
 //     RFC 1035 §4.2.2 (../stream.ts, shared with the DoT client).
 //   - Per DESIGN.md MUST 9 (carried over from dnsdata-go), the caller
@@ -34,6 +35,7 @@ import * as dgram from 'dgram';
 import * as net from 'net';
 import { build_query_with_options, random_query_id, QueryOptions } from '../../wire/dns_wire';
 import { normalize_host_port, parse_host_port } from '../addr';
+import { is_truncated } from '../message';
 import { SocketStream, StreamErrors, exchange } from '../stream';
 import {
     AuthAbortedError,
@@ -44,6 +46,7 @@ import {
     AuthResponseTooShortError,
     AuthTimeoutError,
     AuthTransportError,
+    AuthTruncatedError,
     AuthUDPNoReplyError,
     AuthUDPTruncatedError,
     error_message,
@@ -390,7 +393,10 @@ export class AuthClient {
 
     // Send a prebuilt DNS query message and return the response
     // bytes. The caller supplies the transaction ID separately so
-    // the client can verify the response is a reply to this query.
+    // the client can verify the response is a reply to this query. The
+    // response never has the TC flag set: a truncated UDP reply is
+    // retried on TCP, and a server whose TCP reply is truncated too has
+    // failed (AuthTruncatedError), so the next one is tried.
     public async query_raw(query_id: number, query: Uint8Array, opts: AuthQueryOptions = {}): Promise<Uint8Array> {
         if (this._servers.length === 0) throw new AuthNoServersError();
         const signal = opts.signal;
@@ -478,6 +484,7 @@ export class AuthClient {
             const resp = await exchange(conn, query);
             const rejection = response_rejection(resp, query_id);
             if (rejection !== null) throw rejection;
+            if (is_truncated(resp)) throw new AuthTruncatedError(addr);
             return resp;
         } finally {
             conn.close();
@@ -517,11 +524,6 @@ function with_abort_reason(err: unknown, signal?: AbortSignal): unknown {
     if (!signal?.aborted) return err;
     if (err instanceof AuthAbortedError && err.cause !== undefined) return err;
     return new AuthAbortedError(signal.reason);
-}
-
-// is_truncated reports whether the TC flag of the DNS header is set.
-function is_truncated(resp: Uint8Array): boolean {
-    return resp.length >= 4 && (resp[2] & 0x02) !== 0;
 }
 
 // response_rejection returns why resp is not a reply to query_id, or

@@ -8,8 +8,9 @@ import {
     DOH_MEDIA_TYPE,
     FetchFn,
 } from '../../../src/resolver/doh/client';
-import { Verifier, VerifierChainTimeoutError, VerifierResolverError } from '../../../src/verifier';
-import { DoHResponseError } from '../../../src/resolver/doh/errors';
+import { MemoryCache, Verifier, VerifierChainTimeoutError, VerifierResolverError } from '../../../src/verifier';
+import { DoHAllProvidersFailedError, DoHResponseError, DoHTruncatedError } from '../../../src/resolver/doh/errors';
+import { is_truncated, to_response } from '../../../src/resolver/message';
 // Importing resolve.ts has the side-effect of installing
 // DoHClient.prototype.resolve. The barrel does it too — this spec
 // imports it directly so the test exercises the file under test.
@@ -208,6 +209,66 @@ describe('DoHClient.resolve', () => {
         const srv = track(await start_server(Buffer.from([0x00, 0x01, 0x02])));
         const c = new DoHClient({ providers: [srv.url], timeout_ms: 2000 });
         await expect(c.resolve('example.com.', TYPE_A)).rejects.toBeInstanceOf(DoHResponseError);
+    });
+});
+
+// A response with the TC flag set is an error even when every record is
+// there: the receiver cannot know that none is missing.
+describe('a truncated response (TC flag set)', () => {
+    const complete = build_response('example.com.', TYPE_A, 300, new Uint8Array([192, 0, 2, 1]));
+    const truncated = Buffer.from(complete);
+    truncated[2] |= 0x02;
+
+    // A fetch that answers by the provider's host and lists the hosts asked.
+    const fetch_by_host = (asked: string[]): FetchFn => async (url) => {
+        const host = new URL(url).hostname;
+        asked.push(host);
+        const body = host === 'complete.test' ? complete : truncated;
+        return new Response(new Uint8Array(body), { headers: { 'Content-Type': DOH_MEDIA_TYPE } });
+    };
+
+    it('is an error of to_response, with no record', () => {
+        const fail = (step: string, message: string): Error => new Error(`${step}: ${message}`);
+        expect(to_response(complete, fail).records).toHaveLength(1);
+        expect(() => to_response(truncated, fail)).toThrow('truncated: the TC flag is set');
+    });
+
+    it.each([
+        [[0, 0, 0x02, 0], true],
+        [[0, 0, 0x81, 0x80], false],
+        [[0, 0, 0x02], false], // no whole flags field
+        [[], false],
+    ])('is_truncated(%j) is %s', (octets, want) => {
+        expect(is_truncated(Uint8Array.from(octets))).toBe(want);
+    });
+
+    it('makes DoHClient ask the next provider', async () => {
+        const asked: string[] = [];
+        const c = new DoHClient({
+            providers: ['https://truncated.test/q', 'https://complete.test/q'], fetch_fn: fetch_by_host(asked),
+        });
+        const resp = await c.resolve('example.com.', TYPE_A);
+        expect(resp.records.map((rr) => rr.value)).toEqual(['192.0.2.1']);
+        expect(asked).toEqual(['truncated.test', 'complete.test']);
+    });
+
+    it('fails when every provider truncates', async () => {
+        const c = new DoHClient({ providers: ['https://truncated.test/q'], fetch_fn: fetch_by_host([]) });
+        const err = await c.query('example.com.', TYPE_A).catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(DoHAllProvidersFailedError);
+        expect((err as DoHAllProvidersFailedError).cause).toBeInstanceOf(DoHTruncatedError);
+    });
+
+    it('gives no verdict and does not stay in the cache', async () => {
+        const asked: string[] = [];
+        const c = new DoHClient({ providers: ['https://truncated.test/q'], fetch_fn: fetch_by_host(asked) });
+        const cache = new MemoryCache();
+        const v = new Verifier({ resolver: { query: (name, qtype, signal) => c.resolve(name, qtype, signal) }, cache });
+        for (const queries of [1, 2]) {
+            await expect(v.validate('example.com.', TYPE_A)).rejects.toBeInstanceOf(VerifierResolverError);
+            expect(asked).toHaveLength(queries);
+        }
+        expect(cache.get('.', TYPE_DNSKEY)).toBeUndefined();
     });
 });
 

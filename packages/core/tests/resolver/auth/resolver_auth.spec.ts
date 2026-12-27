@@ -10,6 +10,7 @@ import {
     AuthNoServersError,
     AuthAllServersFailedError,
     AuthIDMismatchError,
+    AuthTruncatedError,
     AuthUDPNoReplyError,
     normalize_addr,
 } from '../../../src/resolver/auth/resolver_auth';
@@ -209,6 +210,49 @@ describe("AuthClient (UP-003)", () => {
         } finally {
             server.close();
         }
+    });
+
+    // A TCP reply with the TC flag is that server's failure, even with
+    // every record there.
+    describe("when the TCP response has the TC bit set too", () => {
+        const start_truncating = (tcp_queries: number[]) => start_udp_tcp_pair(
+            (q) => build_response_to(q, "example.com.", TYPE_A, 300, new Uint8Array([192, 0, 2, 5]), true),
+            (q) => {
+                tcp_queries.push(q.length);
+                const resp = build_response_to(q, "example.com.", TYPE_A, 300, new Uint8Array([192, 0, 2, 5]), false);
+                resp[2] |= 0x02;
+                return resp;
+            },
+        );
+
+        it("asks the next server", async () => {
+            const truncating = await start_truncating([]);
+            const good = await start_udp_listener((q) =>
+                build_response_to(q, "example.com.", TYPE_A, 300, new Uint8Array([192, 0, 2, 9]), false),
+            );
+            try {
+                const c = new AuthClient({ servers: [truncating.addr, good.addr], timeout_ms: 500 });
+                const resp = await c.resolve("example.com.", TYPE_A);
+                expect(resp.records.map((rr) => rr.value)).toEqual(['192.0.2.9']);
+            } finally {
+                truncating.close();
+                good.close();
+            }
+        });
+
+        it("fails without another server", async () => {
+            const tcp_queries: number[] = [];
+            const truncating = await start_truncating(tcp_queries);
+            try {
+                const c = new AuthClient({ servers: [truncating.addr], timeout_ms: 500 });
+                const err = await c.query("example.com.", TYPE_A).catch((e: unknown) => e);
+                expect(err).toBeInstanceOf(AuthAllServersFailedError);
+                expect((err as AuthAllServersFailedError).cause).toBeInstanceOf(AuthTruncatedError);
+                expect(tcp_queries).toHaveLength(1);
+            } finally {
+                truncating.close();
+            }
+        });
     });
 
     it("fails over to the next server when the first times out", async () => {

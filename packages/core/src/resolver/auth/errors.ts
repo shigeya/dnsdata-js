@@ -42,6 +42,16 @@ export class AuthUDPTruncatedError extends AuthResolverError {
     }
 }
 
+// Returned when the reply over TCP has the TC flag set as well. Records
+// may be missing from it, so it is a failure of that server and the
+// next one is tried.
+export class AuthTruncatedError extends AuthResolverError {
+    public constructor(addr: string) {
+        super(`auth: response truncated: tcp ${addr}`);
+        this.name = 'AuthTruncatedError';
+    }
+}
+
 // Returned when the server sent fewer than the 12-byte DNS header.
 export class AuthResponseTooShortError extends AuthResolverError {
     public constructor(length: number) {

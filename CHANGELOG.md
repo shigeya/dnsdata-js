@@ -12,6 +12,28 @@ co-developed under the model described in
 "is your TS verifier as featureful as the Go one of the same
 version?" question answerable at a glance.
 
+## [Unreleased]
+
+### Fixed
+
+- A DNS response with the TC (truncated) flag set, which may lack records,
+  was used as if it were complete, except over UDP. A signed domain could be
+  Bogus or Indeterminate, and so could an unsigned one, where only the
+  answer was cut short; with a cache the truncated answer stayed in it. Such
+  a response is now an error: `validate()` rejects with
+  `VerifierResolverError`, and nothing is cached (dnsdata-go UF-024). No
+  truncated response was found to give a false Secure verdict.
+
+### Changed
+
+- `DoHClient`, `DoTClient`, and `AuthClient` over TCP, take a response with
+  the TC flag set as a failure of that server and try the next one. So
+  `query` and `query_raw`, which return the response as received, no longer
+  return one with the flag set (over UDP they never did); when every server
+  truncates, the error's `cause` is the new `DoHTruncatedError`,
+  `DoTTruncatedError` or `AuthTruncatedError`. A truncated UDP reply is
+  retried over TCP as before.
+
 ## [0.21.0] — 2026-12-26
 
 A security release, together with dnsdata-go and dnsdata-rs: the verifier

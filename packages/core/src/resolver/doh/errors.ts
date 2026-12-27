@@ -12,6 +12,7 @@
 //   - DoHAllProvidersFailedError — every provider errored (first cause kept)
 //   - DoHUnexpectedStatusError   — non-2xx HTTP status
 //   - DoHUnexpectedContentTypeError — wrong Content-Type
+//   - DoHTruncatedError     — DNS message with the TC flag set
 //   - DoHResponseError      — RCODE != 0 or malformed DNS message
 //
 // All classes inherit from DoHError, matching the dnsdata-js
@@ -67,6 +68,18 @@ export class DoHUnexpectedContentTypeError extends DoHError {
         this.name = 'DoHUnexpectedContentTypeError';
         this.url = url;
         this.content_type = content_type;
+    }
+}
+
+// Returned when a provider answered with a DNS message that has the TC
+// flag set (RFC 8484 §10 allows it). Records may be missing from it, so
+// the next provider is tried.
+export class DoHTruncatedError extends DoHError {
+    public readonly url: string;
+    public constructor(url: string) {
+        super(`doh: response truncated: ${url}`);
+        this.name = 'DoHTruncatedError';
+        this.url = url;
     }
 }
 

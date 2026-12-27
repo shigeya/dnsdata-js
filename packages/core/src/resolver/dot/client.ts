@@ -12,7 +12,7 @@ import * as net from 'net';
 import * as tls from 'tls';
 import { build_query_with_options, random_query_id, QueryOptions } from '../../wire/dns_wire';
 import { normalize_host_port, parse_host_port } from '../addr';
-import { to_response } from '../message';
+import { is_truncated, to_response } from '../message';
 import { ResolverResponse } from '../response';
 import { SocketStream, StreamErrors, exchange } from '../stream';
 import {
@@ -24,6 +24,7 @@ import {
     DoTResponseTooShortError,
     DoTTimeoutError,
     DoTTransportError,
+    DoTTruncatedError,
 } from './errors';
 
 // The DNS-over-TLS port (RFC 7858 §3.1).
@@ -93,7 +94,8 @@ export class DoTClient {
 
     // Sends a prebuilt query whose transaction ID is query_id. Servers
     // are tried in order; when all fail, DoTAllServersFailedError carries
-    // the first failure as `.cause`.
+    // the first failure as `.cause`. A reply with the TC flag set is a
+    // failure (DoTTruncatedError).
     public async query_raw(query_id: number, query: Uint8Array, opts: DoTQueryOptions = {}): Promise<Uint8Array> {
         if (this._servers.length === 0) throw new DoTNoServersError();
         let first_err: unknown = null;
@@ -121,6 +123,7 @@ export class DoTClient {
         try {
             const resp = await exchange(conn, query);
             check_reply(resp, query_id);
+            if (is_truncated(resp)) throw new DoTTruncatedError(addr);
             return resp;
         } finally {
             conn.close();

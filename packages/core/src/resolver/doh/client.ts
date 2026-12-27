@@ -19,11 +19,13 @@
 // caller's responsibility.
 
 import { build_query_with_options, random_query_id, QueryOptions } from '../../wire/dns_wire';
+import { is_truncated } from '../message';
 import {
     DoHAllProvidersFailedError,
     DoHError,
     DoHNoProvidersError,
     DoHTransportError,
+    DoHTruncatedError,
     DoHUnexpectedContentTypeError,
     DoHUnexpectedStatusError,
 } from './errors';
@@ -144,10 +146,12 @@ export class DoHClient {
     // response bytes from the first provider that succeeds.
     //
     // Failover policy: the providers are tried in registration order.
-    // Network errors and non-2xx responses are treated as failover
-    // triggers; a 2xx response with the right Content-Type is returned
-    // immediately even when the embedded DNS RCODE is non-zero (that
-    // is a DNS-level error, not a transport-level one).
+    // Network errors, non-2xx responses and DNS messages with the TC
+    // flag set (DoHTruncatedError: records may be missing, and another
+    // provider may have them all) are treated as failover triggers; any
+    // other 2xx response with the right Content-Type is returned
+    // immediately even when the embedded DNS RCODE is non-zero (that is
+    // a DNS-level error, not a transport-level one).
     public async query_raw(query: Uint8Array, opts: DoHQueryOptions = {}): Promise<Uint8Array> {
         if (this._providers.length === 0) {
             throw new DoHNoProvidersError();
@@ -233,12 +237,11 @@ export class DoHClient {
         } catch (err) {
             throw new DoHTransportError(url, err);
         }
-        if (buf.byteLength > DOH_MAX_RESPONSE_BYTES) {
-            // Truncate defensively. dnsdata-go uses io.LimitReader for
-            // the same effect; here we just slice.
-            return new Uint8Array(buf, 0, DOH_MAX_RESPONSE_BYTES);
-        }
-        return new Uint8Array(buf);
+        // Cut off defensively. dnsdata-go uses io.LimitReader for the
+        // same effect.
+        const msg = new Uint8Array(buf, 0, Math.min(buf.byteLength, DOH_MAX_RESPONSE_BYTES));
+        if (is_truncated(msg)) throw new DoHTruncatedError(url);
+        return msg;
     }
 }
 
