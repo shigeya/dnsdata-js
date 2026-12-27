@@ -6,7 +6,7 @@ import { SigStatus } from '../dnssec/sigcheck';
 import { StringToRRType } from '../types/dns_type_table';
 import { last_n_labels, rrsig_labels, wildcard_at } from '../dnssec/dnssec_util';
 import { HopOutcome, Result, SigCheck, WildcardInfo } from './result';
-import { find_covering_nsec3 } from './leaf_negative';
+import { covering_nsec3 } from './leaf_negative';
 import {
     Denial,
     nsec_candidates,
@@ -17,6 +17,7 @@ import {
     opt_out_span,
     verifies_in,
 } from './negative';
+import { Nsec3Hashes, Nsec3Set, nsec3_hashes } from './nsec3_hashes';
 import { ReasonCode, bogus_outcome } from './reason';
 import { add_zone_sigs } from './sigcheck';
 import { type Verifier } from './verifier';
@@ -44,7 +45,7 @@ export interface WildcardCheck {
 export function proven_wildcard(v: Verifier, z: DNSSecZone, zone_name: string, owner: string, rrtype: number,
                                 sigs: readonly SigCheck[], result: Result): WildcardCheck {
     const wc = detect_wildcard(z, owner, rrtype, zone_name);
-    const proof = wc && prove_qname_non_existence(z, zone_name, wc.nextCloser);
+    const proof = wc && prove_qname_non_existence(z, zone_name, wc.nextCloser, nsec3_hashes(result));
     if (proof?.span) return { failed: opt_out_outcome(proof.span) };
     add_zone_sigs(v, result, zone_name, sigs);
     if (!wc) return {};
@@ -105,7 +106,8 @@ export function detect_wildcard(z: DNSSecZone, qname: string, qtype: number,
 //
 // Returns the proof with a short, human-readable reason, or null when no
 // usable proof is present.
-export function prove_qname_non_existence(z: DNSSecZone, zone_name: string, next_closer: string): Denial | null {
+export function prove_qname_non_existence(z: DNSSecZone, zone_name: string, next_closer: string,
+                                          hashes: Nsec3Hashes = new Nsec3Hashes()): Denial | null {
     // NSEC first.
     for (const c of nsec_candidates(z)) {
         if (!nsec_covers(c, zone_name, next_closer)) continue;
@@ -114,7 +116,7 @@ export function prove_qname_non_existence(z: DNSSecZone, zone_name: string, next
         return { reason: `NSEC at ${c.owner} covers next-closer ${next_closer}` };
     }
     // NSEC3.
-    const cover = find_covering_nsec3(z, zone_name, nsec3_candidates(z), next_closer);
+    const cover = covering_nsec3(z, zone_name, new Nsec3Set(nsec3_candidates(z), hashes), next_closer);
     if (!cover) return null;
     return {
         reason: `NSEC3 at ${cover.owner} covers hash of next-closer ${next_closer}`,

@@ -37,6 +37,7 @@ import { ancestors_of, prove_no_data, prove_nx_domain } from './leaf_negative';
 import { proven_wildcard } from './wildcard';
 import { build_answer } from './answer';
 import { negative_soa } from './negative_soa';
+import { end_nsec3_hashes, nsec3_hashes } from './nsec3_hashes';
 import { ReasonCode, bogus_outcome, check_rrset } from './reason';
 
 const TYPE_DNSKEY = StringToRRType('DNSKEY');
@@ -74,12 +75,12 @@ export async function validate(v: Verifier, qname: string, qtype: number, signal
         chain: [],
         evidence: { dnskeys: {}, dses: {}, rrsigs: {} },
     };
-    if (v.cutDiscovery !== 'signer') return walk(v, qname, qtype, result, signal);
-    start_memo(result);
+    if (v.cutDiscovery === 'signer') start_memo(result);
     try {
         return await walk(v, qname, qtype, result, signal);
     } finally {
         end_memo(result);
+        end_nsec3_hashes(result);
     }
 }
 
@@ -245,14 +246,14 @@ async function zone_names(v: Verifier, qname: string, qtype: number, result: Res
 // with a closest encloser proof whose NSEC3 covering the next closer name
 // has the Opt-Out flag, makes the hop Insecure there, as the label walk
 // would; otherwise it returns null.
-function insecure_below(zone: DNSSecZone, zoneName: string, qname: string): HopOutcome | null {
+function insecure_below(zone: DNSSecZone, zoneName: string, qname: string, result: Result): HopOutcome | null {
     let below = zoneName === '.';
     for (const name of descendant_zones(qname)) {
         if (!below) {
             below = equal_canonical_names(name, zoneName);
             continue;
         }
-        const d = no_ds_descent(zone, zoneName, name);
+        const d = no_ds_descent(zone, zoneName, name, result);
         if (d.status === 'insecure') {
             return { verdict: Verdict.Insecure, insecureAt: name, insecureReason: d.reason, reasonCode: d.code };
         }
@@ -320,7 +321,7 @@ type Descent =
 async function descend_into(v: Verifier, parentZone: DNSSecZone, parentName: string, childName: string,
                             result: Result, signal?: AbortSignal): Promise<Descent> {
     const dsCount = await load_records(v, parentZone, childName, TYPE_DS, result, signal);
-    if (dsCount === 0) return no_ds_descent(parentZone, parentName, childName);
+    if (dsCount === 0) return no_ds_descent(parentZone, parentName, childName, result);
 
     const dsCheck = check_rrset(v, parentZone, parentName, childName, TYPE_DS, KeyVerifyMode.None, result);
     if (!dsCheck.ok) {
@@ -376,7 +377,7 @@ function with_verified_keys(v: Verifier, z: DNSSecZone, name: string): DNSSecZon
 // no_ds_descent classifies a childName for which parentZone, the zone
 // named parentName, returned no DS: an Insecure delegation when a no-DS
 // proof verifies, otherwise not a zone cut.
-function no_ds_descent(parentZone: DNSSecZone, parentName: string, childName: string): Descent {
+function no_ds_descent(parentZone: DNSSecZone, parentName: string, childName: string, result: Result): Descent {
     // A name below a DNAME is never a zone cut (RFC 6672 §2.4), and
     // denial records for the DNAME owner say nothing about it
     // (RFC 6840 §4.1). Leaf resolution follows the DNAME.
@@ -384,7 +385,7 @@ function no_ds_descent(parentZone: DNSSecZone, parentName: string, childName: st
     // RFC 4035 §5.4 / RFC 5155 §8.9: a valid proof that no DS exists, or
     // that childName is in an Opt-Out span, classifies this delegation as
     // Insecure.
-    const proof = no_ds_proof(parentZone, parentName, childName);
+    const proof = no_ds_proof(parentZone, parentName, childName, nsec3_hashes(result));
     return proof ? { status: 'insecure', reason: proof.reason, code: proof.code } : { status: 'no-cut' };
 }
 
@@ -404,7 +405,7 @@ async function resolve_leaf(v: Verifier, currentZone: DNSSecZone, currentName: s
                             bySigner: boolean, result: Result, signal?: AbortSignal): Promise<HopOutcome> {
     const added = await load_records(v, currentZone, qname, qtype, result, signal);
     if (bySigner) {
-        const hop = insecure_below(currentZone, currentName, qname);
+        const hop = insecure_below(currentZone, currentName, qname, result);
         if (hop) return hop;
     }
     if (added > 0) {
@@ -452,9 +453,10 @@ async function resolve_leaf(v: Verifier, currentZone: DNSSecZone, currentName: s
     if (cname) return cname;
 
     // No alias — fall back to negative-existence proofs.
-    const noData = prove_no_data(currentZone, currentName, qname, qtype);
+    const hashes = nsec3_hashes(result);
+    const noData = prove_no_data(currentZone, currentName, qname, qtype, hashes);
     if (noData) return denial_outcome(v, Verdict.SecureNoData, noData, currentZone, currentName);
-    const nxDomain = prove_nx_domain(currentZone, currentName, qname);
+    const nxDomain = prove_nx_domain(currentZone, currentName, qname, hashes);
     if (nxDomain) return denial_outcome(v, Verdict.SecureNXDomain, nxDomain, currentZone, currentName);
     return { verdict: Verdict.Indeterminate };
 }

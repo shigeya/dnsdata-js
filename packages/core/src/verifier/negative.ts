@@ -7,6 +7,7 @@ import { StringToRRType } from '../types/dns_type_table';
 import { SigStatus } from '../dnssec/sigcheck';
 import { equal_canonical_names, label_count, rrsig_labels } from '../dnssec/dnssec_util';
 import { closest_encloser_proof_nsec3, is_strict_subdomain } from './leaf_negative';
+import { NSEC3_HASH_SHA1, Nsec3Hashes, Nsec3Set } from './nsec3_hashes';
 import { ReasonCode } from './reason';
 import { HopOutcome } from './result';
 import { Verdict } from './verdict';
@@ -24,7 +25,8 @@ const MAX_NSEC3_FLAGS = 1;
 // The largest Iterations value of an NSEC3 that is used in a proof. Each
 // hash of a name costs that many rounds, and names are hashed before a
 // signature is checked, so a response must not choose it freely (RFC 9276
-// §3.2; zones should use 0, §3.1).
+// §3.2; zones should use 0, §3.1). How many hashes are computed is limited
+// by Nsec3Hashes.
 const MAX_NSEC3_ITERATIONS = 50;
 
 // The range of QTYPEs and Meta-TYPEs (RFC 6895 §3.1).
@@ -53,8 +55,8 @@ export function nsec_candidates(z: DNSSecZone): NsecCandidate[] {
 // nsec3_candidates pairs each NSEC3 handler in z with its owner name
 // and pre-decoded owner-hash bytes. Records whose owner cannot be
 // base32hex-decoded are silently skipped (they cannot participate in
-// proofs anyway), and so are those with an unknown flag (RFC 5155 §8.2)
-// or more iterations than MAX_NSEC3_ITERATIONS.
+// proofs anyway), and so are those with an unknown hash algorithm or flag
+// (RFC 5155 §8.1, §8.2) or more iterations than MAX_NSEC3_ITERATIONS.
 export interface Nsec3Candidate {
     owner:     string;
     ownerHash: Uint8Array;
@@ -66,7 +68,8 @@ export function nsec3_candidates(z: DNSSecZone): Nsec3Candidate[] {
     for (const rr of z.all_records()) {
         if (rr.type !== TYPE_NSEC3) continue;
         const h = z.handler(rr);
-        if (!(h instanceof DNSRR_NSEC3) || h.flags > MAX_NSEC3_FLAGS || h.iterations > MAX_NSEC3_ITERATIONS) continue;
+        if (!(h instanceof DNSRR_NSEC3) || h.hash_algorithm !== NSEC3_HASH_SHA1) continue;
+        if (h.flags > MAX_NSEC3_FLAGS || h.iterations > MAX_NSEC3_ITERATIONS) continue;
         let hash: Uint8Array;
         try { hash = owner_hash_from_name(rr.label); }
         catch { continue; }
@@ -223,22 +226,18 @@ export function prove_no_ds_with_nsec(parent: DNSSecZone, parentName: string, ch
 //     §8.9). An NSEC3 that covers H(childName) is no proof by itself:
 //     childName may be below a signed delegation.
 // Matching denial is tried first so the cheap case wins.
-export function prove_no_ds_with_nsec3(parent: DNSSecZone, parentName: string, childName: string): string | null {
-    const cands = nsec3_candidates(parent);
-    return nsec3_matching_no_ds(parent, parentName, cands, childName)
-        ?? nsec3_opt_out_no_ds(parent, parentName, cands, childName);
+export function prove_no_ds_with_nsec3(parent: DNSSecZone, parentName: string, childName: string,
+                                       hashes: Nsec3Hashes = new Nsec3Hashes()): string | null {
+    const nsec3s = new Nsec3Set(nsec3_candidates(parent), hashes);
+    return nsec3_matching_no_ds(parent, parentName, nsec3s, childName)
+        ?? nsec3_opt_out_no_ds(parent, parentName, nsec3s, childName);
 }
 
 // nsec3_matching_no_ds: a matching NSEC3 (owner-hash == H(childName))
 // with the no-DS bitmap shape, verified under the parent's keys.
-function nsec3_matching_no_ds(parent: DNSSecZone, parentName: string, cands: Nsec3Candidate[],
+function nsec3_matching_no_ds(parent: DNSSecZone, parentName: string, nsec3s: Nsec3Set,
                               childName: string): string | null {
-    for (const c of cands) {
-        let target: Uint8Array;
-        try {
-            target = DNSRR_NSEC3.compute_hash(childName, c.nsec3.hash_algorithm, c.nsec3.iterations, c.nsec3.salt);
-        } catch { continue; }
-        if (!bytes_equal(target, c.ownerHash)) continue;
+    for (const c of nsec3s.matching(childName)) {
         if (!c.nsec3.proves_no_ds()) continue;
         if (!verifies_in(parent, parentName, c.owner, TYPE_NSEC3)) continue;
         return `NSEC3 at ${c.owner} (matching hash) asserts NS without DS`;
@@ -248,9 +247,9 @@ function nsec3_matching_no_ds(parent: DNSSecZone, parentName: string, cands: Nse
 
 // nsec3_opt_out_no_ds: a closest encloser proof whose next closer name is
 // in an Opt-Out span, verified under the parent's keys (RFC 5155 §8.9).
-function nsec3_opt_out_no_ds(parent: DNSSecZone, parentName: string, cands: Nsec3Candidate[],
+function nsec3_opt_out_no_ds(parent: DNSSecZone, parentName: string, nsec3s: Nsec3Set,
                              childName: string): string | null {
-    const span = closest_encloser_proof_nsec3(parent, parentName, cands, childName)?.span;
+    const span = closest_encloser_proof_nsec3(parent, parentName, nsec3s, childName)?.span;
     return span ? opt_out_reason(span) : null;
 }
 
@@ -276,10 +275,13 @@ export interface NoDSProof {
 
 // no_ds_proof is prove_no_ds with the reason code; null when no usable
 // proof is present.
-export function no_ds_proof(parent: DNSSecZone, parentName: string, childName: string): NoDSProof | null {
-    const proven = prove_no_ds_with_nsec(parent, parentName, childName)
-        ?? nsec3_matching_no_ds(parent, parentName, nsec3_candidates(parent), childName);
+export function no_ds_proof(parent: DNSSecZone, parentName: string, childName: string,
+                            hashes: Nsec3Hashes = new Nsec3Hashes()): NoDSProof | null {
+    const nsec = prove_no_ds_with_nsec(parent, parentName, childName);
+    if (nsec) return { code: ReasonCode.NoDS, reason: nsec };
+    const nsec3s = new Nsec3Set(nsec3_candidates(parent), hashes);
+    const proven = nsec3_matching_no_ds(parent, parentName, nsec3s, childName);
     if (proven) return { code: ReasonCode.NoDS, reason: proven };
-    const optOut = nsec3_opt_out_no_ds(parent, parentName, nsec3_candidates(parent), childName);
+    const optOut = nsec3_opt_out_no_ds(parent, parentName, nsec3s, childName);
     return optOut ? { code: ReasonCode.OptOut, reason: optOut } : null;
 }
