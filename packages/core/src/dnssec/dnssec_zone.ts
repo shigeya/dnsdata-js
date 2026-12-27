@@ -12,7 +12,7 @@ import { GENERIC_RDATA_MARKER } from '../zone/generic';
 import { DNSZoneRDataFormatError } from '../dns_exception';
 import { DNSKey, RRSig, DNSRR_DS } from './dnssec_rr';
 import { equal_canonical_names, label_count, last_n_labels, signer_contains, wildcard_at } from './dnssec_util';
-import { SigResult, SigStatus, as_error, rrset_verified, verify_with_any } from './sigcheck';
+import { SigResult, SigStatus, as_error, rrset_verified, signs_zone_data, verify_with_any } from './sigcheck';
 // As of P8, RR handler registration is opt-in via registerAllHandlers()
 // (or the per-pkg register_dnssec_handlers / register_legacy_handlers
 // functions). Importing this file no longer triggers any registration.
@@ -251,9 +251,10 @@ export class DNSSecZone extends Zone {
     // status: validity window (only with a clock, [set_clock]); signer
     // containment (Invalid when the owner name the RRSIG rebuilds is not
     // at or below its signer, see [signer_contains]); key lookup by
-    // signer, key tag and algorithm ([find_dnskeys]); key mode, which
-    // keeps the candidate keys mode accepts ([keys_for_mode];
-    // NoMatchingKey when none is left); signature. The signature is
+    // signer, key tag and algorithm ([find_dnskeys]), without the keys
+    // that are not zone keys ([signs_zone_data]); key mode, which keeps
+    // the candidate keys mode accepts ([keys_for_mode]; NoMatchingKey
+    // when none is left); signature. The signature is
     // always checked, in every mode, and verifies when it verifies under
     // any one of the remaining keys (key tags collide); otherwise the
     // status and error are those of the first key. The SEP flag plays no
@@ -264,7 +265,7 @@ export class DNSSecZone extends Zone {
         if (validity !== SigStatus.Verified) return { rrsig, status: validity };
         if (!signer_contains(name, rrsig.signer, rrsig.labels)) return { rrsig, status: SigStatus.Invalid };
 
-        const candidates = this.find_dnskeys(rrsig.signer, rrsig.key_tag, rrsig.algorithm);
+        const candidates = this.find_dnskeys(rrsig.signer, rrsig.key_tag, rrsig.algorithm).filter(signs_zone_data);
         const { keys, error } = this.keys_for_mode(candidates, mode);
         if (keys.length === 0) return with_error({ rrsig, status: SigStatus.NoMatchingKey }, error);
 

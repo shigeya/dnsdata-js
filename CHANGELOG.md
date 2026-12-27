@@ -23,6 +23,16 @@ version?" question answerable at a glance.
   a response is now an error: `validate()` rejects with
   `VerifierResolverError`, and nothing is cached (dnsdata-go UF-024). No
   truncated response was found to give a false Secure verdict.
+- A DNSKEY that must not sign zone data was accepted: one without the Zone
+  Key flag, or with a protocol other than 3 (RFC 4034 §2.1.1 and §2.1.2,
+  RFC 4035 §5.3.1). Such a key now verifies no RRSIG:
+  `DNSSecZone.check_rrsig` reports `SigStatus.NoMatchingKey`, and data
+  signed with it alone is Bogus (`no-matching-key`) (dnsdata-go UF-025).
+  Only a key in a DNSKEY RRset that itself verified was affected, so this
+  could not be used without the zone's keys.
+- Documentation: `SigCheck` said that a KSK's RRSIG over the DNSKEY RRset
+  counts as verified once the KSK matches its DS. Since v0.9.1 its
+  signature has to verify as well.
 
 ### Changed
 

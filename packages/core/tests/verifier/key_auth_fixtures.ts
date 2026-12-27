@@ -40,6 +40,7 @@ export interface ZoneSetup {
 
 export interface ZoneOptions {
     kskFlags?: number;
+    kskProtocol?: number;
     tamperDnskeySig?: boolean;
 }
 
@@ -50,12 +51,12 @@ function rsa_key_b64(publicKey: crypto.KeyObject): string {
     return Buffer.concat([Buffer.from([e.length]), e, n]).toString('base64');
 }
 
-// add_rsa_key adds a fresh RSA/SHA-256 DNSKEY with flags at apex and
-// returns its handler with the private key attached.
-export function add_rsa_key(zone: DNSSecZone, apex: string, flags: number): DNSKey {
+// add_rsa_key adds a fresh RSA/SHA-256 DNSKEY with flags and protocol at
+// apex and returns its handler with the private key attached.
+export function add_rsa_key(zone: DNSSecZone, apex: string, flags: number, protocol = DNSKEY_PROTOCOL): DNSKey {
     const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
     const rr = zone.add_rr_from_parts(apex, TTL, 'IN', 'DNSKEY',
-        `${flags} ${DNSKEY_PROTOCOL} ${ALGO_RSASHA256} ${rsa_key_b64(publicKey)}`);
+        `${flags} ${protocol} ${ALGO_RSASHA256} ${rsa_key_b64(publicKey)}`);
     const key = rr.get_handler() as DNSKey;
     key.set_private_key(privateKey);
     return key;
@@ -82,7 +83,7 @@ export function make_zone(apex: string, opts: ZoneOptions = {}): ZoneSetup {
     const suffix = apex === '.' ? '.' : '.' + apex;
     zone.add_rr_from_parts(apex, TTL, 'IN', 'SOA',
         `ns1${suffix} admin${suffix} 2021010101 3600 900 604800 86400`);
-    const ksk = add_rsa_key(zone, apex, opts.kskFlags ?? FLAGS_KSK);
+    const ksk = add_rsa_key(zone, apex, opts.kskFlags ?? FLAGS_KSK, opts.kskProtocol);
     sign_with(zone, apex, TYPE_DNSKEY, ksk, opts.tamperDnskeySig ?? false);
     return { apex, zone, ksk };
 }

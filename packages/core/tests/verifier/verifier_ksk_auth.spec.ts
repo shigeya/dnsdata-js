@@ -9,12 +9,13 @@
 
 import * as crypto from 'crypto';
 
-import { DNSSecZone } from '../../src/dnssec/dnssec_zone';
+import { DNSSecZone, KeyVerifyMode } from '../../src/dnssec/dnssec_zone';
 import { DNSKey } from '../../src/dnssec/dnssec_rr';
-import { Verdict } from '../../src/verifier';
+import { SigStatus } from '../../src/dnssec/sigcheck';
+import { ReasonCode, Verdict } from '../../src/verifier';
 import {
     ALGO_ED25519, ATTACKER_ADDR, CHILD, CHILD_ADDR, DNSKEY_PROTOCOL, FLAGS_KSK, FLAGS_ZSK, TTL, TYPE_DNSKEY,
-    add_signed, delegate, inject_key, legit_child, make_zone, sign_with, validate_child,
+    ZoneSetup, add_rsa_key, add_signed, delegate, inject_key, legit_child, make_zone, sign_with, validate_child,
 } from './key_auth_fixtures';
 
 const MAX_COLLISION_TRIES = 20000;
@@ -92,6 +93,68 @@ describe('Verifier KSK authentication: KSK without the SEP flag', () => {
         expect(result.verdict).toBe(Verdict.Secure);
     });
 });
+
+//////////////////////////////////////////////////////////// not a zone key
+
+// A DNSKEY verifies RRSIGs only with its Zone Key flag set and protocol 3
+// (RFC 4034 §2.1.1, §2.1.2; RFC 4035 §5.3.1). Ports dnsdata-go
+// `verifier/zonekey_test.go` and `dnssec/zonekey_test.go`.
+describe.each([
+    ['no flag', 0, DNSKEY_PROTOCOL],
+    ['SEP without zone key', 1, DNSKEY_PROTOCOL],
+    ['protocol 2', FLAGS_KSK, 2],
+    ['protocol 0', FLAGS_ZSK, 0],
+])('a key that is not a zone key: %s', (_name, flags, protocol) => {
+    const form = { kskFlags: flags, kskProtocol: protocol };
+
+    it.each(['.', CHILD])('is Bogus when it is the only key of %s, though the DS or anchor matches', async (at) => {
+        const root = make_zone('.', at === '.' ? form : {});
+        const child = legit_child(root, at === CHILD ? form : {});
+        const result = await validate_child(root, root.ksk, child);
+        expect(result.verdict).toBe(Verdict.Bogus);
+        expect(result.bogusAt).toBe(at);
+        expect(result.reasonCode).toBe(ReasonCode.NoMatchingKey);
+    });
+
+    it('signs no data as a second key, and leaves the data of the first alone', async () => {
+        const { root, child, second } = second_key_chain(flags, protocol);
+        expect((await validate_child(root, root.ksk, child)).verdict).toBe(Verdict.Secure);
+
+        const forged = second_key_chain(flags, protocol, true);
+        const result = await validate_child(forged.root, forged.root.ksk, forged.child);
+        expect(result.verdict).toBe(Verdict.Bogus);
+        expect(result.reasonCode).toBe(ReasonCode.NoMatchingKey);
+        expect(second.protocol).toBe(protocol);
+    });
+
+    it('verifies nothing in any mode, even when trusted', () => {
+        const { zone, ksk } = make_zone(CHILD, form);
+        zone.add_trusted_key(ksk);
+        for (const mode of [KeyVerifyMode.None, KeyVerifyMode.KSK, KeyVerifyMode.ZSK, KeyVerifyMode.CSK]) {
+            const statuses = zone.check_rrset(CHILD, TYPE_DNSKEY, mode).map((r) => r.status);
+            expect(statuses).toEqual([SigStatus.NoMatchingKey]);
+        }
+    });
+});
+
+it('a second key that is a zone key signs data', async () => {
+    const { root, child } = second_key_chain(FLAGS_ZSK, DNSKEY_PROTOCOL, true);
+    expect((await validate_child(root, root.ksk, child)).verdict).toBe(Verdict.Secure);
+});
+
+// second_key_chain is a root and child whose DNSKEY rrset, signed by the
+// KSK, holds a second key; the A record is signed by the KSK, or by the
+// second key alone.
+function second_key_chain(flags: number, protocol: number, signedBySecond = false):
+    { root: ZoneSetup; child: ZoneSetup; second: DNSKey } {
+    const root = make_zone('.');
+    const child = make_zone(CHILD);
+    const second = add_rsa_key(child.zone, CHILD, flags, protocol);
+    sign_with(child.zone, CHILD, TYPE_DNSKEY, child.ksk);
+    add_signed(child.zone, CHILD, CHILD_ADDR, signedBySecond ? second : child.ksk);
+    delegate(root, CHILD, child.ksk);
+    return { root, child, second };
+}
 
 //////////////////////////////////////////////////////////// key-tag collision
 

@@ -22,7 +22,8 @@ export enum SigStatus {
     // (DNSSecUnsupportedAlgorithmError).
     UnsupportedAlgorithm = 'unsupported-algorithm',
     // No DNSKEY at the signer name has the RRSIG's key tag and
-    // algorithm, or none of those keys is accepted in the requested
+    // algorithm, or none of those is a zone key (the Zone Key flag set,
+    // and protocol 3), or none is accepted in the requested
     // KeyVerifyMode (e.g. in KSK mode, a key that is neither trusted
     // nor matched by a parent DS).
     NoMatchingKey = 'no-matching-key',
@@ -65,6 +66,15 @@ export function rrset_verified(results: readonly SigResult[]): { verified: boole
 // Node's crypto verifies (dnsdata-go does not).
 export function verifiable_algorithm(algorithm: number): boolean {
     return AlgorithmSupported(algorithm) || algorithm === AlgoED448;
+}
+
+// The only valid DNSKEY protocol (RFC 4034 §2.1.2).
+const PROTOCOL_DNSSEC = 3;
+
+// signs_zone_data reports whether key may verify RRSIGs: a key without the
+// Zone Key flag (RFC 4034 §2.1.1), or with another protocol, must not.
+export function signs_zone_data(key: DNSKey): boolean {
+    return key.is_zone_key() && key.protocol === PROTOCOL_DNSSEC;
 }
 
 // verify_with_any checks signature over data under each key in turn:
