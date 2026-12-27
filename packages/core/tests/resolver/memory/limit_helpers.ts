@@ -8,7 +8,7 @@ import { VerifierBogusError } from '../../../src/verifier/errors';
 import { ReasonCode, result_error } from '../../../src/verifier/reason';
 import { Result } from '../../../src/verifier/result';
 import { Verdict } from '../../../src/verifier/verdict';
-import { Verifier } from '../../../src/verifier/verifier';
+import { Verifier, VerifierOptions } from '../../../src/verifier/verifier';
 import { ResourceRecord } from '../../../src/zone/dns_zone';
 import { Hierarchy, buildHierarchy, expiration, inception, leafText, newAuthority, now, readZone } from './helpers';
 import { Edit, Edited, Edits, of_type, record } from './record_helpers';
@@ -37,10 +37,12 @@ export function build_go_hierarchy(nsec3?: signer.NSEC3Options, extra = ''): Hie
     return { ...h, leaf, leafUnsigned };
 }
 
-export function limit_verifier(h: Hierarchy, edits: Edits, cutDiscovery: CutDiscovery): Verifier {
+// limit_verifier is a Verifier for h with the edits, and opts besides.
+export function limit_verifier(h: Hierarchy, edits: Edits, cutDiscovery: CutDiscovery,
+                               opts: Partial<VerifierOptions> = {}): Verifier {
     return new Verifier({
         resolver: new Edited(newAuthority(h, h.leaf), edits),
-        trustAnchors: signer.root_anchors(h.rootKSK), now: () => now, zoneHandlers: true, cutDiscovery,
+        trustAnchors: signer.root_anchors(h.rootKSK), now: () => now, zoneHandlers: true, cutDiscovery, ...opts,
     });
 }
 

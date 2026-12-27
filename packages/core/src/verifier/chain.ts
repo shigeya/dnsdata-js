@@ -183,10 +183,12 @@ function set_bogus(result: Result, at: string, reason: string, code: ReasonCode)
 
 // new_zone returns an empty zone whose RRSIG checks use the verifier's
 // clock (RFC 4035 §5.3.1: a signature outside its validity window does
-// not verify) and whose handlers come from the verifier's registry.
+// not verify) and the signatures it remembers, and whose handlers come from
+// the verifier's registry.
 function new_zone(v: Verifier): DNSSecZone {
     const zone = new DNSSecZone();
     zone.set_clock(v.now);
+    zone.set_verified_signatures(v.verifiedSignatures ?? null);
     zone.set_registry(v.registry);
     return zone;
 }

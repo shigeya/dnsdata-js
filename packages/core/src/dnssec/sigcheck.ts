@@ -77,21 +77,21 @@ export function signs_zone_data(key: DNSKey): boolean {
     return key.is_zone_key() && key.protocol === PROTOCOL_DNSSEC;
 }
 
-// verify_with_any checks signature over data under each key in turn:
-// Verified as soon as one verifies, otherwise the status and error of
-// the first key.
-export function verify_with_any(keys: readonly DNSKey[], data: Uint8Array, signature: Uint8Array): SigVerdict {
+// verify_with_any checks a signature under each key in turn with verify
+// (DNSKey.verify, or VerifiedSignatures.verify_with): Verified as soon as
+// one verifies, otherwise the status and error of the first key.
+export function verify_with_any(keys: readonly DNSKey[], verify: (key: DNSKey) => boolean): SigVerdict {
     let first: SigVerdict = { status: SigStatus.Invalid };
     for (let i = 0; i < keys.length; i++) {
-        const v = verify_status(keys[i], data, signature);
+        const v = verify_status(keys[i], verify);
         if (v.status === SigStatus.Verified) return v;
         if (i === 0) first = v;
     }
     return first;
 }
 
-// verify_status maps DNSKey.verify's outcome to a status.
-function verify_status(key: DNSKey, data: Uint8Array, signature: Uint8Array): SigVerdict {
+// verify_status maps the outcome of verify for key to a status.
+function verify_status(key: DNSKey, verify: (key: DNSKey) => boolean): SigVerdict {
     if (!verifiable_algorithm(key.algorithm)) {
         return {
             status: SigStatus.UnsupportedAlgorithm,
@@ -99,7 +99,7 @@ function verify_status(key: DNSKey, data: Uint8Array, signature: Uint8Array): Si
         };
     }
     try {
-        return { status: key.verify(data, signature) ? SigStatus.Verified : SigStatus.Invalid };
+        return { status: verify(key) ? SigStatus.Verified : SigStatus.Invalid };
     } catch (e: unknown) {
         return { status: SigStatus.Invalid, error: as_error(e) };
     }

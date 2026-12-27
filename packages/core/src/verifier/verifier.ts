@@ -28,6 +28,7 @@ import { RRTypeToString } from '../types/dns_type_table';
 import { canonical_name } from '../wire/canonical_name';
 import { BUILTIN_ROOT_ANCHORS, RootAnchors } from '../dnssec/root_anchors';
 import { register_dnssec_handlers_into } from '../dnssec/handlers';
+import { VerifiedSignatures } from '../dnssec/verified_signatures';
 import { Registry } from '../zone/registry';
 import { register_legacy_handlers_into } from '../zone/handlers';
 import { Resolver } from './resolver';
@@ -62,6 +63,21 @@ export interface VerifierOptions {
     // intended way to satisfy DESIGN.md §4 SHOULD #13. A nullish
     // value is treated as no cache attached.
     cache?: Cache;
+
+    // Optional. Remembers the signatures that verify, and skips the
+    // public-key computation for those it holds already, from an earlier
+    // validate() call or from another Verifier. Use it to validate a
+    // number of names one after another: each chain starts at the root, so
+    // they share many signatures. The caller decides how long it is used,
+    // by creating and dropping it, as with cache. Only the time differs:
+    // validate() gives the same Result, whatever it holds. The validity
+    // window of each signature, the keys and the DS records are checked
+    // each time (VerifiedSignatures), and a signature found in it counts
+    // toward the limit on signature checks as the others do. A nullish
+    // value is treated as not set; any other value that is not a
+    // VerifiedSignatures throws VerifierConfigError. Ports dnsdata-go
+    // `verifier.WithVerifiedSignatures`.
+    verifiedSignatures?: VerifiedSignatures;
 
     // Optional. The registry the Verifier resolves record handlers
     // through, instead of its own registry of the DNSSEC handlers. Use
@@ -116,6 +132,8 @@ export class Verifier {
     // validity windows are checked against it.
     readonly now: () => Date;
     readonly cache?: Cache;
+    // Set on every DNSSecZone the chain walker builds.
+    readonly verifiedSignatures?: VerifiedSignatures;
     // Registry set on every DNSSecZone the chain walker builds.
     readonly registry: Registry;
     readonly onStep?: (e: StepEvent) => void;
@@ -143,6 +161,12 @@ export class Verifier {
         this.anchors = opts.trustAnchors ?? BUILTIN_ROOT_ANCHORS;
         this.now = opts.now ?? (() => new Date());
         if (opts.cache != null) this.cache = opts.cache;
+        if (opts.verifiedSignatures != null) {
+            if (!(opts.verifiedSignatures instanceof VerifiedSignatures)) {
+                throw new VerifierConfigError('verifier: verifiedSignatures must be a VerifiedSignatures');
+            }
+            this.verifiedSignatures = opts.verifiedSignatures;
+        }
         if (opts.registry != null && opts.zoneHandlers === true) {
             throw new VerifierConfigError('verifier: registry and zoneHandlers are exclusive');
         }

@@ -2,6 +2,7 @@
 // Ports dnsdata-go `resolver/memory/sig_check_limit_test.go`.
 
 import { DNSKey } from '../../../src/dnssec/dnssec_rr';
+import { VerifiedSignatures } from '../../../src/dnssec/verified_signatures';
 import { CutDiscovery } from '../../../src/verifier/cut';
 import { ReasonCode } from '../../../src/verifier/reason';
 import { Verdict } from '../../../src/verifier/verdict';
@@ -51,13 +52,18 @@ const CASES: Case[] = [
 // them are Insecure. The counts are those of every sibling implementation.
 describe('signature checks of one validation', () => {
     const h = build_go_hierarchy();
+    // The signatures remembered are those of all the cases before.
+    const verifiedSignatures = new VerifiedSignatures();
+    const cases = CASES.flatMap((c) => [
+        { ...c, opts: {} }, { ...c, name: `${c.name}, with signatures remembered`, opts: { verifiedSignatures } },
+    ]);
 
-    it.each(CASES)('$name', async ({ mode, qname, at, covered, own, within }) => {
+    it.each(cases)('$name', async ({ mode, qname, at, covered, own, within, opts }) => {
         const most = MAX_SIG_CHECKS - own;
-        const checked = await limit_verifier(h, [[...at, with_bad_sigs(covered, most)]], mode).validate(qname, T('A'));
+        const checked = await limit_verifier(h, [[...at, with_bad_sigs(covered, most)]], mode, opts).validate(qname, T('A'));
         expect([checked.verdict, checked.reasonCode === ReasonCode.SigCheckLimit]).toEqual([within, false]);
 
-        const v = limit_verifier(h, [[...at, with_bad_sigs(covered, most + 1)]], mode);
+        const v = limit_verifier(h, [[...at, with_bad_sigs(covered, most + 1)]], mode, opts);
         expect_beyond_limit(await v.validate(qname, T('A')));
         // The next validation starts from zero.
         if (at[0] === WWW) expect((await v.validate('ns1.example.test.', T('A'))).verdict).toBe(Verdict.Secure);
@@ -79,7 +85,9 @@ function same_tag_keys(rr: ResourceRecord, n: number): string {
 
 // Each key with the tag of a signature counts, so a zone that has many of
 // them reaches the limit with few signatures.
-it('counts every key with the tag of a signature', async () => {
+it.each([
+    ['', {}], [', with signatures remembered', { verifiedSignatures: new VerifiedSignatures() }],
+])('counts every key with the tag of a signature%s', async (_, opts) => {
     const same_tag = 99;
     const plain: Hierarchy = build_go_hierarchy();
     const h = build_go_hierarchy(undefined, same_tag_keys(plain.leafKeys[1].dnskey_record(3600), same_tag));
@@ -87,8 +95,8 @@ it('counts every key with the tag of a signature', async () => {
     // same_tag + 1.
     const most = Math.floor((MAX_SIG_CHECKS - 8) / (same_tag + 1)) - 1;
     for (const added of [0, most]) {
-        const res = await limit_verifier(h, [[WWW, 'A', with_bad_sigs('A', added)]], 'label').validate(WWW, T('A'));
+        const res = await limit_verifier(h, [[WWW, 'A', with_bad_sigs('A', added)]], 'label', opts).validate(WWW, T('A'));
         expect([added, res.verdict]).toEqual([added, Verdict.Secure]);
     }
-    expect_beyond_limit(await limit_verifier(h, [[WWW, 'A', with_bad_sigs('A', most + 1)]], 'label').validate(WWW, T('A')));
+    expect_beyond_limit(await limit_verifier(h, [[WWW, 'A', with_bad_sigs('A', most + 1)]], 'label', opts).validate(WWW, T('A')));
 });
