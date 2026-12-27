@@ -122,7 +122,10 @@ export class SigChecker {
         for (const rr of rrset) {
             const key = z.handler(rr);
             if (!(key instanceof DNSKey)) continue;
-            by_tag.set(tag_of(key), [...by_tag.get(tag_of(key)) ?? [], rr]);
+            // In place: any number of keys can have one tag.
+            const same_tag = by_tag.get(tag_of(key));
+            if (same_tag === undefined) by_tag.set(tag_of(key), [rr]);
+            else same_tag.push(rr);
         }
         this.keys.set(canonical_name(name), { ...NO_KEYS, id: this.content_id(name, content_of(z, rrset)), by_tag });
     }

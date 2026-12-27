@@ -233,6 +233,41 @@ it('uses the keys in the zone outside validate()', () => {
     expect(prove_nx_domain(no_keys, LEAF, 'nope.example.test.')).toBeNull();
 });
 
+// The outcome of a check is kept for the RRset it was made of. The alias is in
+// the zone of its target, so its answers are asked for twice; the second time
+// the RRSIGs that verified come with another RRset.
+describe('an RRSIG that verified, with another RRset', () => {
+    const added = fixedKey(LEAF, 'added-key', signer.FlagsKSK).dnskey_record(3600);
+    const ds = record(LEAF, 'DS', `1 13 2 ${'ab'.repeat(32)}`);
+    const in_class_ch: Edit = (records) => records.map((rr) => new ResourceRecord(rr.label, rr.ttl, 3, rr.type, rr.value));
+    const without_last_key: Edit = (records) => {
+        const [last] = of_type(records, 'DNSKEY').slice(-1);
+        return records.filter((rr) => rr !== last);
+    };
+    const twice: Edit = (records) => [...records, ...records];
+
+    it.each<[string, string, Edit, Verdict]>([
+        ['a DNSKEY added', 'DNSKEY', (records) => [...records, added], Verdict.Bogus],
+        ['a DNSKEY left out', 'DNSKEY', without_last_key, Verdict.Bogus],
+        ['the DNSKEYs in another class', 'DNSKEY', in_class_ch, Verdict.Bogus],
+        ['a DS added', 'DS', (records) => [...records, ds], Verdict.Bogus],
+        ['the DS in another class', 'DS', in_class_ch, Verdict.Bogus],
+        // The same RRsets.
+        ['the DNSKEYs in another order', 'DNSKEY', (records) => [...records].reverse(), Verdict.Secure],
+        ['the DNSKEYs twice', 'DNSKEY', twice, Verdict.Secure],
+        ['the DS twice', 'DS', twice, Verdict.Secure],
+    ])('%s', async (_what, rrtype, edit, want) => {
+        let changed = false;
+        const second: Edit = (records, asked) => {
+            if (asked === 0) return records;
+            changed = true;
+            return edit(records, asked);
+        };
+        const res = await limit_verifier(build_go_hierarchy(), [[LEAF, rrtype, second]], 'label').validate('alias.example.test.', T('A'));
+        expect([res.verdict, changed]).toEqual([want, true]);
+    });
+});
+
 // The DNSKEYs at an apex are those the walk verified, with the signatures
 // that came with them, also when the answer to the query has others.
 it('answers with the DNSKEYs the walk verified', async () => {

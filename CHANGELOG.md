@@ -99,13 +99,14 @@ version?" question answerable at a glance.
   is now malformed and does not verify. No forged data could be made to verify
   that way: what was read still had to match. Spaces, tabs and line ends
   within a digest, a key or a signature are read, as RFC 4034 §2.2, §3.2 and
-  §5.3 allow: in the digest of a trust anchor as before, and in records now
-  line ends too (dnsdata-go UF-034). An anchor whose digest is empty or
+  §5.3 allow: in the digest of a trust anchor as before, though no longer
+  other white space such as a no-break space, and in records now line ends
+  too (dnsdata-go UF-034). An anchor whose digest is empty or
   not hexadecimal is left out, and when no other one matches, `bogusReason`
   names it. An RRSIG whose type covered is written `TYPE1`, or is followed by
   a tab, is now found, and white space around a value is left out.
-- A query of type RRSIG, `*` or AXFR for a name that a wildcard CNAME in an
-  Opt-Out span answers is Indeterminate with `cutDiscovery: 'label'` too,
+- A query that does not follow a CNAME, such as one of type RRSIG, `*` or
+  AXFR, for a name that a wildcard CNAME in an Opt-Out span answers is Indeterminate with `cutDiscovery: 'label'` too,
   where it was Insecure. `'label'` and `'signer'` now give the same verdicts.
 
 ## [0.21.0] — 2026-12-26
