@@ -28,9 +28,7 @@ const TYPE_SOA   = StringToRRType('SOA');
 // of the DS RRsets, so it asks for the DS of the actual zone cuts only.
 // The names found are only where to look: the chain is then verified
 // from the root down as with 'label', and the verdict and result.chain
-// are the same but for one kind of query: one of type RRSIG or * that a
-// wildcard CNAME in an Opt-Out span answers is Insecure with 'label', and
-// Indeterminate here.
+// are the same.
 //
 // When the answer or a DS RRset on the way gives no usable signer (an
 // unsigned answer, which may lie below an insecure delegation, among

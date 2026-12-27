@@ -11,11 +11,9 @@ import {
     nsec_candidates,
     nsec_covers,
     nsec_shows_empty_non_terminal,
-    nsec3_candidates,
     opt_out_outcome,
     opt_out_span,
 } from './negative';
-import { Nsec3Set } from './nsec3_hashes';
 import { ReasonCode, bogus_outcome } from './reason';
 import { SigChecker } from './sig_checks';
 import { add_zone_sigs } from './sigcheck';
@@ -116,7 +114,7 @@ export function prove_qname_non_existence(z: DNSSecZone, zone_name: string, next
         return { reason: `NSEC at ${c.owner} covers next-closer ${next_closer}` };
     }
     // NSEC3.
-    const cover = covering_nsec3(z, zone_name, new Nsec3Set(nsec3_candidates(z), work.hashes), next_closer, work);
+    const cover = covering_nsec3(z, zone_name, work.hashes.nsec3s_of(z), next_closer, work);
     if (!cover) return null;
     return {
         reason: `NSEC3 at ${cover.owner} covers hash of next-closer ${next_closer}`,

@@ -3,56 +3,12 @@
 
 import { DNSKey } from '../../../src/dnssec/dnssec_rr';
 import { CutDiscovery } from '../../../src/verifier/cut';
-import { VerifierBogusError } from '../../../src/verifier/errors';
-import { ReasonCode, result_error } from '../../../src/verifier/reason';
-import { Result } from '../../../src/verifier/result';
+import { ReasonCode } from '../../../src/verifier/reason';
 import { Verdict } from '../../../src/verifier/verdict';
 import { ResourceRecord } from '../../../src/zone/dns_zone';
 import { T } from './denial_helpers';
 import { Hierarchy } from './helpers';
-import { build_go_hierarchy, limit_verifier } from './limit_helpers';
-import { Edit, of_type } from './record_helpers';
-
-// The largest number of signature checks of one validation.
-const MAX_SIG_CHECKS = 2000;
-
-// The octets of a P-256 signature, and where s starts.
-const SIGNATURE_OCTETS = 64;
-const S_OFFSET = 32;
-
-// bad_signature is a signature that verifies nothing, the i-th of many.
-function bad_signature(i: number): string {
-    const signature = Buffer.alloc(SIGNATURE_OCTETS);
-    signature[0] = 1;
-    signature[S_OFFSET] = 1;
-    signature.writeUInt32BE(i, 4);
-    return signature.toString('base64');
-}
-
-// with_bad_sigs returns an edit that puts n RRSIGs before the answer's
-// records: copies of its first one over type covered, each with a signature
-// of its own that does not verify.
-function with_bad_sigs(covered: string, n: number): Edit {
-    return (records) => {
-        const rr = of_type(records, 'RRSIG').find((sig) => sig.value.startsWith(`${covered} `));
-        if (!rr) throw new Error(`no RRSIG over ${covered} to copy`);
-        const fields = rr.value.split(' ').slice(0, -1).join(' ');
-        const bad = Array.from({ length: n }, (_, i) =>
-            new ResourceRecord(rr.label, rr.ttl, 'IN', 'RRSIG', `${fields} ${bad_signature(i)}`));
-        return [...bad, ...records];
-    };
-}
-
-// expect_beyond_limit checks that res reports the limit, and nothing but
-// the failure.
-function expect_beyond_limit(res: Result): void {
-    expect([res.verdict, res.reasonCode]).toEqual([Verdict.Bogus, ReasonCode.SigCheckLimit]);
-    expect(res.bogusReason).toBe(`more than ${MAX_SIG_CHECKS} signature checks`);
-    expect(res.bogusAt).toBeTruthy();
-    expect(result_error(res)).toBeInstanceOf(VerifierBogusError);
-    const { answer, negativeSoa, negativeReason, wildcard, insecureAt, insecureReason } = res;
-    expect({ answer, negativeSoa, negativeReason, wildcard, insecureAt, insecureReason }).toEqual({});
-}
+import { MAX_SIG_CHECKS, build_go_hierarchy, expect_beyond_limit, limit_verifier, with_bad_sigs } from './limit_helpers';
 
 interface Case {
     name: string;
@@ -86,7 +42,8 @@ const CASES: Case[] = [
         name: 'unsigned delegation', mode: 'label', qname: 'www.insecure.test.', at: ['insecure.test.', 'DS'],
         covered: 'NSEC', own: 6, within: Verdict.Insecure,
     },
-    { name: 'after an alias', mode: 'label', qname: 'alias.example.test.', at: [WWW, 'A'], covered: 'A', own: 18, within: Verdict.Secure },
+    // The second walk from the root does not repeat the checks of the first.
+    { name: 'after an alias', mode: 'label', qname: 'alias.example.test.', at: [WWW, 'A'], covered: 'A', own: 13, within: Verdict.Secure },
 ];
 
 // Up to the limit the signatures added change nothing. One more, and the

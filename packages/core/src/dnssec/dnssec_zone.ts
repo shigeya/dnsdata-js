@@ -192,55 +192,32 @@ export class DNSSecZone extends Zone {
     // rrset is there, or when its records are of more than one class: an
     // RRset has one (RFC 2181 §5), which the signature covers.
     create_digest_target(rrsig: RRSig, name: string, type: number): Uint8Array | null {
+        return digest_target_of(this.canonical_rrset(name, type), rrsig);
+    }
+
+    // canonical_rrset returns the (name, type) rrset in the form its
+    // RRSIGs cover, or null when there is none to cover.
+    private canonical_rrset(name: string, type: number): CanonicalRRset | null {
         const rrset = this.find_rrset(name, type);
         if (rrset.length === 0) return null;
         if (rrset.some((rr) => rr.rrclass !== rrset[0].rrclass)) return null;
-
-        // RFC 4035 §5.3.2: when the covering RRSIG's Labels count is
-        // fewer than the rrset's owner-name label count, the answer was
-        // produced by wildcard expansion. The validator reconstructs
-        // the original wildcard owner ("*." + the right-most
-        // rrsig.labels labels of name) and computes the digest header
-        // with that owner instead of the synthesised qname — otherwise
-        // the digest target won't match the one the authoritative
-        // signer produced. Signers that set Labels correctly produce
-        // matching digests; same function, same semantics on both sides.
-        const expected_labels = label_count(name);
-        const wildcard_synthesis = rrsig.labels < expected_labels;
-        let header: Uint8Array;
-        if (wildcard_synthesis) {
-            const wildcard_owner = wildcard_at(last_n_labels(name, rrsig.labels));
-            header = wire_header_for_owner(wildcard_owner, rrset[0].type, rrset[0].rrclass);
-        } else {
-            const header_builder = new WireBuilder();
-            rrset[0].get_wire_header(header_builder);
-            header = header_builder.build();
+        try {
+            return { name, first: rrset[0], bodies: canonical_rrset_order(rrset.map((rr) => this.wire_body(rr))) };
+        } catch (e: unknown) {
+            return { name, first: rrset[0], bodies: [], error: as_error(e) };
         }
+    }
 
-        // Build wire body (RDLENGTH || RDATA) for each RR.
-        const bodies: Uint8Array[] = [];
-        for (const rr of rrset) {
-            const body_builder = new WireBuilder();
-            rr.get_wire_body(body_builder, this.get_registry());
-            const body = body_builder.build();
-            if (body.length < RDLENGTH_OCTETS) {
-                const own = this.get_registry() !== default_registry();
-                throw new DNSZoneRDataFormatError(
-                    `no encoder for ${rr.label} ${RRTypeName(rr.type)} (call ${registration_for(rr.type, own)}, ` +
-                    'or keep the received RDATA with new_resource_record_with_rdata)');
-            }
-            bodies.push(body);
-        }
-
-        // Assemble: RRSIG RDATA (no sig) + for each sorted body: header + originalTTL + body
-        const out = new WireBuilder();
-        out.append_bytes(rrsig.get_rdata_digest_target());
-        for (const body of canonical_rrset_order(bodies)) {
-            out.append_bytes(header);
-            out.append_uint32(rrsig.original_ttl);
-            out.append_bytes(body);
-        }
-        return out.build();
+    // wire_body returns RDLENGTH || RDATA of rr. Throws when it does not
+    // encode.
+    private wire_body(rr: ResourceRecord): Uint8Array {
+        const builder = new WireBuilder();
+        rr.get_wire_body(builder, this.get_registry());
+        if (builder.length >= RDLENGTH_OCTETS) return builder.build();
+        const own = this.get_registry() !== default_registry();
+        throw new DNSZoneRDataFormatError(
+            `no encoder for ${rr.label} ${RRTypeName(rr.type)} (call ${registration_for(rr.type, own)}, ` +
+            'or keep the received RDATA with new_resource_record_with_rdata)');
     }
 
     // check_rrsig checks one RRSIG against the rrset it covers and
@@ -261,6 +238,13 @@ export class DNSSecZone extends Zone {
     // part (RFC 4034 §2.1.1). Ports dnsdata-go `Zone.CheckRRSIG`.
     check_rrsig(name: string, type: number, rrsig: RRSig,
                 mode: KeyVerifyMode = KeyVerifyMode.None): SigResult {
+        return this.check_rrsig_over(name, rrsig, mode, () => this.canonical_rrset(name, type));
+    }
+
+    // check_rrsig_over is check_rrsig over the rrset at name that covered
+    // returns, which is called only when there is a key to check it with.
+    private check_rrsig_over(name: string, rrsig: RRSig, mode: KeyVerifyMode,
+                             covered: () => CanonicalRRset | null): SigResult {
         const validity = this.validity_status(rrsig);
         if (validity !== SigStatus.Verified) return { rrsig, status: validity };
         if (!signer_contains(name, rrsig.signer, rrsig.labels)) return { rrsig, status: SigStatus.Invalid };
@@ -271,7 +255,7 @@ export class DNSSecZone extends Zone {
 
         let digest_target: Uint8Array | null;
         try {
-            digest_target = this.create_digest_target(rrsig, name, type);
+            digest_target = digest_target_of(covered(), rrsig);
         } catch (e: unknown) {
             return { rrsig, status: SigStatus.Invalid, error: as_error(e) };
         }
@@ -286,7 +270,12 @@ export class DNSSecZone extends Zone {
     // answer. Ports dnsdata-go `Zone.CheckRRSet`.
     check_rrset(name: string, type: number,
                 mode: KeyVerifyMode = KeyVerifyMode.None, signer?: string): SigResult[] {
-        return this.find_rrsigs(name, type, signer).map((rrsig) => this.check_rrsig(name, type, rrsig, mode));
+        let made: CanonicalRRset | null | undefined;
+        const covered = (): CanonicalRRset | null => {
+            if (made === undefined) made = this.canonical_rrset(name, type);
+            return made;
+        };
+        return this.find_rrsigs(name, type, signer).map((rrsig) => this.check_rrsig_over(name, rrsig, mode, covered));
     }
 
     // Verify a single RRSIG: check_rrsig reduced to a bool. Throws the
@@ -452,6 +441,48 @@ function with_error<T extends object>(value: T, error: Error | undefined): T & {
     return error === undefined ? value : { ...value, error };
 }
 
+// CanonicalRRset is an rrset in the form its RRSIGs cover: what is the same
+// for all of them, so that an rrset with many is encoded and sorted once.
+interface CanonicalRRset {
+    readonly name:   string;
+    readonly first:  ResourceRecord;
+    readonly bodies: readonly Uint8Array[]; // canonical_rrset_order
+    readonly error?: Error;                 // why the bodies could not be made
+}
+
+// digest_target_of returns what rrsig covers of rrset; see
+// [DNSSecZone.create_digest_target].
+function digest_target_of(rrset: CanonicalRRset | null, rrsig: RRSig): Uint8Array | null {
+    if (rrset === null) return null;
+    const { name, first, bodies, error } = rrset;
+
+    // RFC 4035 §5.3.2: when the covering RRSIG's Labels count is
+    // fewer than the rrset's owner-name label count, the answer was
+    // produced by wildcard expansion. The validator reconstructs
+    // the original wildcard owner ("*." + the right-most
+    // rrsig.labels labels of name) and computes the digest header
+    // with that owner instead of the synthesised qname — otherwise
+    // the digest target won't match the one the authoritative
+    // signer produced. Signers that set Labels correctly produce
+    // matching digests; same function, same semantics on both sides.
+    const owner = rrsig.labels < label_count(name) ? wildcard_at(last_n_labels(name, rrsig.labels)) : first.label;
+    const header = wire_header_for_owner(owner, first.type, first.rrclass, rrsig.original_ttl);
+    if (error !== undefined) throw error;
+
+    // Assemble: RRSIG RDATA (no sig) + for each sorted body: header + originalTTL + body
+    return concat([rrsig.get_rdata_digest_target(), ...bodies.flatMap((body) => [header, body])]);
+}
+
+function concat(parts: readonly Uint8Array[]): Uint8Array {
+    const out = new Uint8Array(parts.reduce((octets, part) => octets + part.length, 0));
+    let at = 0;
+    for (const part of parts) {
+        out.set(part, at);
+        at += part.length;
+    }
+    return out;
+}
+
 // canonical_rrset_order returns the RR bodies (each RDLENGTH || RDATA)
 // in RFC 4034 §6.3 canonical order: sorted by the RDATA alone, so the
 // RDLENGTH prefix does not take part ("absence of an octet sorts
@@ -465,13 +496,14 @@ function canonical_rrset_order(bodies: readonly Uint8Array[]): Uint8Array[] {
 }
 
 // wire_header_for_owner emits the canonical RR-header bytes
-// (owner_name(wire) + type(uint16) + class(uint16)) for an explicit
-// owner. Used by [DNSSecZone.create_digest_target] when wildcard
-// reconstruction overrides the rrset's literal owner.
-function wire_header_for_owner(owner: string, rrtype: number, rrclass: number): Uint8Array {
+// (owner_name(wire) + type(uint16) + class(uint16) + ttl(uint32)) for an
+// explicit owner, which wildcard reconstruction makes another than the
+// rrset's literal one.
+function wire_header_for_owner(owner: string, rrtype: number, rrclass: number, ttl: number): Uint8Array {
     const builder = new WireBuilder();
     builder.append_bytes(domain_name2wire(owner));
     builder.append_uint16(rrtype);
     builder.append_uint16(rrclass);
+    builder.append_uint32(ttl);
     return builder.build();
 }

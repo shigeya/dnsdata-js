@@ -2,14 +2,27 @@
 // it computes.
 // Ports dnsdata-go `verifier/work.go`.
 
+import type { DNSSecZone } from '../dnssec/dnssec_zone';
 import { Nsec3Hashes } from './nsec3_hashes';
 import type { Evidence, Result } from './result';
 import { SigChecker } from './sig_checks';
 
 export class Work {
     readonly hashes = new Nsec3Hashes();
-    readonly sigs = new SigChecker();
+    readonly sigs: SigChecker;
     private readonly evidence = new Set<string>(); // what result.evidence holds
+
+    // new_zone is that of SigChecker: absent outside validate().
+    constructor(new_zone?: () => DNSSecZone) {
+        this.sigs = new SigChecker(new_zone);
+    }
+
+    // next_answer drops what is kept of the answer before. An answer can be
+    // as large as a message, and is not looked at again.
+    next_answer(): void {
+        this.sigs.forget();
+        this.hashes.forget();
+    }
 
     // add_evidence appends value to the list under key in the map `kind` of
     // evidence, unless the list already holds it. An evidence list stands
@@ -36,7 +49,13 @@ export class Work {
 // builds, so that it stays out of the Result itself (and its JSON).
 const of_result = new WeakMap<Result, Work>();
 
-// work_of returns the work of the validate() call that builds result.
+// start_work starts the work of the validate() call that builds result.
+export function start_work(result: Result, new_zone: () => DNSSecZone): void {
+    of_result.set(result, new Work(new_zone));
+}
+
+// work_of returns the work of the validate() call that builds result, or, for
+// a function called outside validate(), one that starts here.
 export function work_of(result: Result): Work {
     const started = of_result.get(result);
     if (started) return started;

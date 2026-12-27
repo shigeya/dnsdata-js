@@ -4,22 +4,12 @@
 import * as signer from '../../../src/dnssec/signer';
 import { CutDiscovery } from '../../../src/verifier/cut';
 import { MAX_ALIAS_HOPS, Verdict } from '../../../src/verifier/verdict';
-import { ResourceRecord } from '../../../src/zone/dns_zone';
 import { T } from './denial_helpers';
 import { newAuthority, newVerifier, now } from './helpers';
-import { appending, build_go_hierarchy, limit_verifier, prepending } from './limit_helpers';
-import { record } from './record_helpers';
+import { appending, build_go_hierarchy, limit_verifier, longest_name, prepending, unsigned_nsec3s } from './limit_helpers';
 
 // The largest number of NSEC3 hashes one validation computes.
 const MAX_HASHES = 3000;
-
-// unsigned_nsec3s returns n NSEC3 records of zone without RRSIGs, each with
-// a salt of its own, so that every name tested against them costs n hashes.
-function unsigned_nsec3s(zone: string, n: number): ResourceRecord[] {
-    const next = '0'.repeat(32);
-    return Array.from({ length: n }, (_, i) =>
-        record(`${String(i).padStart(32, '0')}.${zone}`, 'NSEC3', `1 0 0 ${i.toString(16).padStart(8, '0')} ${next} A`));
-}
 
 interface Case {
     name: string;
@@ -111,8 +101,7 @@ describe('NSEC3 hashes of one validation', () => {
     it.each<[string, signer.NSEC3Options | undefined]>([
         ['NSEC3', {}], ['NSEC', undefined],
     ])('the longest names and the most aliases stay within the limits, %s', async (_kind, nsec3) => {
-        const labels = Math.floor((255 - '\x07example\x04test\x00'.length) / '\x01a'.length);
-        const names = [...'bcdefghijkl'].map((branch) => `${'a.'.repeat(labels - 1)}${branch}.example.test.`);
+        const names = [...'bcdefghijkl'].map(longest_name);
         const aliases = names.slice(0, MAX_ALIAS_HOPS).map((n, i) => `${n} CNAME ${names[i + 1]}\n`);
         const deep = build_go_hierarchy(nsec3, aliases.join(''));
         const res = await newVerifier(deep, newAuthority(deep, deep.leaf), now).validate(names[0], T('A'));

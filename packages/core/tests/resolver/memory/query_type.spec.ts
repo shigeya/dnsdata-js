@@ -7,9 +7,12 @@ import { ResolverResponse } from '../../../src/resolver/response';
 import { Resolver } from '../../../src/verifier/resolver';
 import { Verdict } from '../../../src/verifier/verdict';
 import { ResourceRecord } from '../../../src/zone/dns_zone';
-import { DENIAL_KINDS, MODES, NSEC_KIND, Script, T, build_denial_zones, denials, outcome, run_script, validate } from './denial_helpers';
+import {
+    DENIAL_KINDS, MODES, NSEC_KIND, OPT_OUT_KIND, Script, T, build_denial_zones, denials, outcome, run_script, validate,
+} from './denial_helpers';
 
 const ANY = 'TYPE255';
+const AXFR = 'TYPE252';
 const FIRST_META = 'TYPE128';
 
 // without answers as a does, leaving out the records drop selects.
@@ -59,6 +62,28 @@ describe.each(DENIAL_KINDS)('query types with $name', (kind) => {
             const res = await validate(w, no_sigs, mode, qname, 'CNAME');
             expect([res.verdict, res.reasonCode]).toEqual([Verdict.Bogus, 'no-rrsig']);
         });
+    });
+});
+
+// The answer from a wildcard CNAME has the NSEC3 covering the next closer
+// name, not the one matching the closest encloser (RFC 5155 §7.2.6), so a
+// name in an Opt-Out span is found Insecure (§9.2) when the CNAME is verified
+// as an expansion, and is Indeterminate for the types that are not decided
+// from the CNAME. Both cut discoveries give the same Result.
+describe('a wildcard CNAME under Opt-Out', () => {
+    const w = build_denial_zones(OPT_OUT_KIND);
+    const insecure = 'insecure opt-out q.wc.test.';
+
+    it.each([
+        ['A', insecure], ['MX', insecure], ['DS', insecure],
+        ['RRSIG', 'indeterminate'], [ANY, 'indeterminate'], [AXFR, 'indeterminate'],
+    ])('decides %s: %s', async (qtype, want) => {
+        for (const qname of ['q.wc.test.', 'r.q.wc.test.']) {
+            const by_label = await validate(w, w.auth, 'label', qname, qtype);
+            const by_signer = await validate(w, w.auth, 'signer', qname, qtype);
+            expect([qname, outcome(by_label)]).toEqual([qname, want]);
+            expect({ ...by_signer, evidence: null }).toEqual({ ...by_label, evidence: null });
+        }
     });
 });
 

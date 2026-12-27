@@ -3,7 +3,8 @@
 // Ports dnsdata-go `verifier/nsec3_hashes.go`.
 
 import { DNSRR_NSEC3 } from '../dnssec/dnssec_rr';
-import { type Nsec3Candidate } from './negative';
+import type { DNSSecZone } from '../dnssec/dnssec_zone';
+import { type Nsec3Candidate, nsec3_candidates } from './negative';
 
 // The largest number of NSEC3 hashes computed during one validate() call.
 // Names are hashed before a signature is checked, with the parameters of
@@ -36,10 +37,26 @@ const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString('hex');
 // responses had none.
 export class Nsec3Hashes {
     private readonly computed = new Map<string, Uint8Array | null>(); // null for a name that has no hash
+    private readonly sets = new Map<DNSSecZone, Nsec3Set>(); // of the answer at hand
     private out_of_hashes = false;
 
     get exhausted(): boolean {
         return this.out_of_hashes;
+    }
+
+    // nsec3s_of returns the NSEC3s of z, an answer, that can take part in a
+    // proof (nsec3_candidates), or none once the hashes are exhausted.
+    nsec3s_of(z: DNSSecZone): Nsec3Set {
+        const seen = this.sets.get(z);
+        if (seen !== undefined) return seen;
+        const set = new Nsec3Set(this.out_of_hashes ? [] : nsec3_candidates(z), this);
+        this.sets.set(z, set);
+        return set;
+    }
+
+    // forget drops what is kept of the answer at hand.
+    forget(): void {
+        this.sets.clear();
     }
 
     // of returns H(name) under params, or null when there is none.

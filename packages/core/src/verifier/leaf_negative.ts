@@ -11,7 +11,6 @@ import {
     Nsec3Candidate,
     OptOutSpan,
     nsec_candidates,
-    nsec3_candidates,
     denies_below,
     nsec_covers,
     nsec_denies_type,
@@ -64,7 +63,7 @@ export function prove_no_data_with_nsec(z: DNSSecZone, zone_name: string, qname:
 // matching *.<ce> without qtype).
 export function prove_no_data_with_nsec3(z: DNSSecZone, zone_name: string, qname: string, qtype: number,
                                          work: Work = new Work()): Denial | null {
-    const nsec3s = new Nsec3Set(nsec3_candidates(z), work.hashes);
+    const nsec3s = work.hashes.nsec3s_of(z);
     for (const c of nsec3s.matching(qname)) {
         if (!nsec3_denies_type(c, zone_name, qname, qtype) || !work.sigs.verifies_in(z, zone_name, c.owner, TYPE_NSEC3)) continue;
         return { reason: `NSEC3 at ${c.owner} asserts qname exists without ${qtype_mnemonic(qtype)}` };
@@ -115,7 +114,7 @@ export function prove_nx_domain_with_nsec(z: DNSSecZone, zone_name: string, qnam
 // cover, and wildcard cover.
 export function prove_nx_domain_with_nsec3(z: DNSSecZone, zone_name: string, qname: string,
                                            work: Work = new Work()): Denial | null {
-    const nsec3s = new Nsec3Set(nsec3_candidates(z), work.hashes);
+    const nsec3s = work.hashes.nsec3s_of(z);
     const proof = closest_encloser_proof_nsec3(z, zone_name, nsec3s, qname, work);
     if (!proof) return null;
 

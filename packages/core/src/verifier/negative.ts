@@ -6,7 +6,7 @@ import { DNSRR_NSEC, DNSRR_NSEC3, owner_hash_from_name } from '../dnssec/dnssec_
 import { StringToRRType } from '../types/dns_type_table';
 import { equal_canonical_names, label_count } from '../dnssec/dnssec_util';
 import { closest_encloser_proof_nsec3, is_strict_subdomain } from './leaf_negative';
-import { NSEC3_HASH_SHA1, Nsec3Set } from './nsec3_hashes';
+import { NSEC3_HASH_SHA1, type Nsec3Set } from './nsec3_hashes';
 import { ReasonCode } from './reason';
 import { HopOutcome } from './result';
 import { Verdict } from './verdict';
@@ -197,11 +197,11 @@ export function bytes_equal(a: Uint8Array, b: Uint8Array): boolean {
 // the parent's keys, by an RRSIG whose signer is parentName.
 export function prove_no_ds_with_nsec(parent: DNSSecZone, parentName: string, childName: string,
                                       work: Work = new Work()): string | null {
-    for (const c of nsec_candidates(parent)) {
-        if (!c.nsec.matches_name(c.owner, childName)) continue;
-        if (!c.nsec.proves_no_ds()) continue;
-        if (!work.sigs.verifies_in(parent, parentName, c.owner, TYPE_NSEC)) continue;
-        return `NSEC at ${c.owner} asserts NS without DS`;
+    for (const rr of parent.find_rrset(childName, TYPE_NSEC)) {
+        const nsec = parent.handler(rr);
+        if (!(nsec instanceof DNSRR_NSEC) || !nsec.proves_no_ds()) continue;
+        if (!work.sigs.verifies_in(parent, parentName, rr.label, TYPE_NSEC)) continue;
+        return `NSEC at ${rr.label} asserts NS without DS`;
     }
     return null;
 }
@@ -216,7 +216,7 @@ export function prove_no_ds_with_nsec(parent: DNSSecZone, parentName: string, ch
 // Matching denial is tried first so the cheap case wins.
 export function prove_no_ds_with_nsec3(parent: DNSSecZone, parentName: string, childName: string,
                                        work: Work = new Work()): string | null {
-    const nsec3s = new Nsec3Set(nsec3_candidates(parent), work.hashes);
+    const nsec3s = work.hashes.nsec3s_of(parent);
     return nsec3_matching_no_ds(parent, parentName, nsec3s, childName, work)
         ?? nsec3_opt_out_no_ds(parent, parentName, nsec3s, childName, work);
 }
@@ -267,7 +267,7 @@ export function no_ds_proof(parent: DNSSecZone, parentName: string, childName: s
                             work: Work = new Work()): NoDSProof | null {
     const nsec = prove_no_ds_with_nsec(parent, parentName, childName, work);
     if (nsec) return { code: ReasonCode.NoDS, reason: nsec };
-    const nsec3s = new Nsec3Set(nsec3_candidates(parent), work.hashes);
+    const nsec3s = work.hashes.nsec3s_of(parent);
     const proven = nsec3_matching_no_ds(parent, parentName, nsec3s, childName, work);
     if (proven) return { code: ReasonCode.NoDS, reason: proven };
     const optOut = nsec3_opt_out_no_ds(parent, parentName, nsec3s, childName, work);

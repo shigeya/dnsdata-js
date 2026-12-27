@@ -11,6 +11,7 @@ import { DNSKey, DNSRR_DS, DNSRR_NSEC } from '../dnssec/dnssec_rr';
 import { RRSig } from '../dnssec/rrsig';
 import { StringToRRType } from '../types/dns_type_table';
 import { equal_canonical_names } from '../dnssec/dnssec_util';
+import { canonical_name } from '../wire/canonical_name';
 import { split_labels } from '../wire/escape';
 import { Verdict, MAX_ALIAS_HOPS, combine_verdicts } from './verdict';
 import { DSSummary, HopOutcome, KeySummary, Result, SigCheck, ZoneStep } from './result';
@@ -38,8 +39,8 @@ import { proven_wildcard } from './wildcard';
 import { build_answer } from './answer';
 import { negative_soa } from './negative_soa';
 import { ReasonCode, bogus_outcome, check_rrset } from './reason';
-import { MAX_SIG_CHECKS, type SigChecker } from './sig_checks';
-import { type Work, end_work, work_of } from './work';
+import { MAX_SIG_CHECKS, type SigChecker, rrsigs_over } from './sig_checks';
+import { type Work, end_work, start_work, work_of } from './work';
 
 const TYPE_DNSKEY = StringToRRType('DNSKEY');
 const TYPE_DS     = StringToRRType('DS');
@@ -81,6 +82,7 @@ export async function validate(v: Verifier, qname: string, qtype: number, signal
         chain: [],
         evidence: { dnskeys: {}, dses: {}, rrsigs: {} },
     };
+    start_work(result, () => new_zone(v));
     if (v.cutDiscovery === 'signer') start_memo(result);
     try {
         return await walk(v, qname, qtype, result, signal);
@@ -213,7 +215,7 @@ async function validate_one_hop(v: Verifier, qname: string, qtype: number, resul
         const beyond = beyond_sig_checks(result, qname);
         if (beyond) return beyond;
         if (d.status === 'descended' || d.status === 'bogus') {
-            add_step(v, result, summarize_zone(childName, d.zone ?? null, currentZone,
+            add_step(v, result, summarize_zone(childName, d.zone ?? null, d.answer,
                 d.status === 'descended' ? d.ksk : null, d.sigs));
         }
         switch (d.status) {
@@ -298,7 +300,7 @@ async function validate_root(v: Verifier, result: Result, signal?: AbortSignal):
         return bogus_outcome('.', 'root KSK does not match any configured trust anchor',
             ReasonCode.TrustAnchorMismatch);
     }
-    trust_keys(rootZone, rootKSKs);
+    work_of(result).sigs.trust('.', rootKSKs);
     const check = check_rrset(v, rootZone, '.', '.', TYPE_DNSKEY, KeyVerifyMode.KSK, result);
     if (!check.ok) {
         add_step(v, result, summarize_zone('.', rootZone, null, null, check.sigs));
@@ -322,17 +324,19 @@ function signing_ksk(ksks: DNSKey[], sigs: readonly SigCheck[]): DNSKey {
 }
 
 // Descent is the outcome of one descend_into step.
-// sigs are the DS, then DNSKEY, RRSIG checks made; zone is the child
-// zone once its DNSKEYs are loaded.
+// sigs are the DS, then DNSKEY, RRSIG checks made; answer is the answer to
+// the DS query, and zone the child zone once its DNSKEYs are loaded.
 type Descent =
-    | { status: 'descended'; zone: DNSSecZone; ksk: DNSKey; sigs: SigCheck[] }
+    | { status: 'descended'; answer: DNSSecZone; zone: DNSSecZone; ksk: DNSKey; sigs: SigCheck[] }
     | { status: 'insecure'; reason: string; code: ReasonCode }
     | { status: 'no-cut' }
-    | { status: 'bogus'; reason: string; code?: ReasonCode; zone?: DNSSecZone; sigs: SigCheck[] };
+    | { status: 'bogus'; reason: string; code?: ReasonCode; answer: DNSSecZone; zone?: DNSSecZone; sigs: SigCheck[] };
 
 // descend_into walks one level of the chain: load and verify the DS
-// rrset for childName at parentZone, then load and verify the DNSKEY
-// rrset for childName, returning the child zone if both verify.
+// rrset for childName at parentName, then load and verify the DNSKEY
+// rrset for childName, returning the child zone if both verify. parent
+// holds the DNSKEYs of the zone parentName; the DS or the proof comes from
+// the answer to the DS query alone.
 //
 // When the parent returns no DS records, it looks in the same response
 // for an NSEC / NSEC3 proof of no-DS: a valid proof makes childName an
@@ -340,20 +344,20 @@ type Descent =
 // DS query at a non-cut name (e.g. qname itself) still proceeds to leaf
 // resolution. With wantsDS the DS itself is what the query is for, and
 // childName is not a cut when it has one.
-async function descend_into(v: Verifier, parentZone: DNSSecZone, parentName: string, childName: string,
+async function descend_into(v: Verifier, parent: DNSSecZone, parentName: string, childName: string,
                             wantsDS: boolean, result: Result, signal?: AbortSignal): Promise<Descent> {
-    const dsCount = await load_records(v, parentZone, childName, TYPE_DS, result, signal);
-    if (dsCount === 0) return no_ds_descent(parentZone, parentName, childName, result);
+    const { answer, count } = await load_answer(v, parent, parentName, childName, TYPE_DS, result, signal);
+    if (count === 0) return no_ds_descent(answer, parentName, childName, result);
     if (wantsDS) return { status: 'no-cut' };
 
-    const dsCheck = check_rrset(v, parentZone, parentName, childName, TYPE_DS, KeyVerifyMode.None, result);
+    const dsCheck = check_rrset(v, answer, parentName, childName, TYPE_DS, KeyVerifyMode.None, result);
     if (!dsCheck.ok) {
         return {
             status: 'bogus', reason: `DS rrset for ${childName} did not verify under ${parentName}`,
-            code: dsCheck.code, sigs: dsCheck.sigs,
+            code: dsCheck.code, answer, sigs: dsCheck.sigs,
         };
     }
-    if (ds_set_unusable(parentZone, childName)) {
+    if (ds_set_unusable(answer, childName)) {
         return {
             status: 'insecure',
             reason: `no DS for ${childName} at ${parentName} has a supported algorithm and digest type`,
@@ -363,37 +367,36 @@ async function descend_into(v: Verifier, parentZone: DNSSecZone, parentName: str
 
     // The child zone gets no parent: the keys that may sign its DNSKEY
     // rrset are exactly those matched below, against the DS rrset that
-    // has just verified, and no other DS in parentZone counts.
+    // has just verified, and no other DS in the answer counts.
     const zone = new_zone(v);
     await load_records(v, zone, childName, TYPE_DNSKEY, result, signal);
 
     // Only the keys matching the validated DS rrset are trusted.
-    const match = match_ksks_with_ds(zone, parentZone, parentName, childName, work_of(result).sigs);
-    if (!Array.isArray(match)) return { status: 'bogus', ...match, zone, sigs: dsCheck.sigs };
-    trust_keys(zone, match);
+    const match = match_ksks_with_ds(zone, answer, parentName, childName, work_of(result).sigs);
+    if (!Array.isArray(match)) return { status: 'bogus', ...match, answer, zone, sigs: dsCheck.sigs };
+    work_of(result).sigs.trust(childName, match);
 
     const dnskeyCheck = check_rrset(v, zone, childName, childName, TYPE_DNSKEY, KeyVerifyMode.KSK, result);
     const sigs = [...dsCheck.sigs, ...dnskeyCheck.sigs];
     if (!dnskeyCheck.ok) {
         return {
             status: 'bogus', reason: `DNSKEY rrset for ${childName} did not verify under its own KSK`,
-            code: dnskeyCheck.code, zone, sigs,
+            code: dnskeyCheck.code, answer, zone, sigs,
         };
     }
     const verified = with_verified_keys(v, zone, childName, work_of(result));
-    return { status: 'descended', zone: verified, ksk: signing_ksk(match, dnskeyCheck.sigs), sigs };
+    return { status: 'descended', answer, zone: verified, ksk: signing_ksk(match, dnskeyCheck.sigs), sigs };
 }
 
-// with_verified_keys returns a zone holding the records of z, the zone
-// named name, but of the DNSKEYs only those of the rrset at name, which
-// has just verified. Signatures over the zone's data are checked with the
-// keys in the returned zone, and apply_records adds none to it.
+// with_verified_keys returns a zone holding, of the records of z, the answer
+// to the DNSKEY query for the zone named name, the DNSKEY rrset at name,
+// which has just verified, with its RRSIGs. Signatures over the zone's data
+// are checked with these keys from now on (SigChecker.set_keys).
 function with_verified_keys(v: Verifier, z: DNSSecZone, name: string, work: Work): DNSSecZone {
     const out = new_zone(v);
-    for (const rr of z.all_records()) {
-        if (rr.type !== TYPE_DNSKEY) work.sigs.add_rr(out, rr);
-    }
-    for (const rr of z.find_rrset(name, TYPE_DNSKEY)) work.sigs.add_rr(out, rr);
+    for (const rr of z.find_rrset(name, TYPE_DNSKEY)) out.add_rr(rr);
+    for (const { rr } of rrsigs_over(z, name, TYPE_DNSKEY, name)) out.add_rr(rr);
+    work.sigs.set_keys(out, name);
     return out;
 }
 
@@ -412,21 +415,18 @@ function no_ds_descent(parentZone: DNSSecZone, parentName: string, childName: st
     return proof ? { status: 'insecure', reason: proof.reason, code: proof.code } : { status: 'no-cut' };
 }
 
-// trust_keys authenticates each of keys as a KSK of z.
-function trust_keys(z: DNSSecZone, keys: DNSKey[]): void {
-    for (const key of keys) z.add_trusted_key(key);
-}
-
-// resolve_leaf handles the final step of a hop: load qname/qtype
-// into currentZone and either return a terminal verdict or surface
-// an alias hop. CNAME at qname and DNAME at any proper ancestor of
-// qname are followed; a missing rrset falls through to NSEC /
-// NSEC3 negative proofs. bySigner (cuts found with cutDiscovery
-// 'signer') first runs the no-DS test the label walk would have made
-// below currentName (insecure_below).
-async function resolve_leaf(v: Verifier, currentZone: DNSSecZone, currentName: string, qname: string, qtype: number,
+// resolve_leaf handles the final step of a hop: load the answer to
+// qname/qtype, one of the zone apex of name currentName, and either
+// return a terminal verdict or surface an alias hop. CNAME at qname and
+// DNAME at any proper ancestor of qname are followed; a missing rrset
+// falls through to NSEC / NSEC3 negative proofs. The verdict comes from
+// this answer alone. bySigner (cuts found with cutDiscovery 'signer')
+// first runs the no-DS test the label walk would have made below
+// currentName (insecure_below).
+async function resolve_leaf(v: Verifier, apex: DNSSecZone, currentName: string, qname: string, qtype: number,
                             bySigner: boolean, result: Result, signal?: AbortSignal): Promise<HopOutcome> {
-    const added = await load_records(v, currentZone, qname, qtype, result, signal);
+    const { answer: currentZone, count: added } =
+        await load_answer(v, apex, currentName, qname, qtype, result, signal);
     if (bySigner) {
         const hop = insecure_below(currentZone, currentName, qname, result);
         if (hop) return hop;
@@ -552,6 +552,22 @@ async function load_records(
     return apply_records(records, z, name, qtype, result);
 }
 
+// load_answer issues one query in the zone apex of name apexName and returns
+// the answer as a zone of its own, with the count of apply_records. The
+// answers of one zone are not joined: each carries all that its data or its
+// denial takes (RFC 4035 §3.1, RFC 5155 §7.2), and a server may give the
+// same RRset other data or signatures in the next. Only the DNSKEY rrset at
+// the apex is the one that apex holds, which the walk has verified.
+async function load_answer(v: Verifier, apex: DNSSecZone, apexName: string, name: string, qtype: number,
+                           result: Result, signal?: AbortSignal): Promise<{ answer: DNSSecZone; count: number }> {
+    const answer = new_zone(v);
+    if (qtype === TYPE_DNSKEY && equal_canonical_names(name, apexName)) {
+        for (const rr of apex.all_records()) answer.add_rr(rr);
+    }
+    const count = await load_records(v, answer, name, qtype, result, signal);
+    return { answer, count };
+}
+
 // fetch_records returns the records of one lookup without placing them
 // in a zone: from the call's memo (cutDiscovery 'signer' only, no
 // event), else the Cache, else the resolver. A fetched answer goes to
@@ -626,15 +642,24 @@ async function fetch_records(
 // already, because the walk verified it, keeps it as it is: a second
 // answer to the query, which may differ from the first, adds no DNSKEY,
 // and the records counted are the verified ones.
+//
+// An RRSIG is added once: each in z is checked.
 function apply_records(records: ResourceRecord[], z: DNSSecZone, name: string, qtype: number, result: Result): number {
     let matching = qtype === TYPE_DNSKEY ? z.find_rrset(name, TYPE_DNSKEY).length : 0;
     const takesKeys = qtype === TYPE_DNSKEY && matching === 0;
     const work = work_of(result);
+    work.next_answer();
+    const seen = new Set(z.find_rrset(name, TYPE_RRSIG).map(content_key));
     for (const rr of records) {
         if (rr.type === TYPE_DNSKEY && (!takesKeys || !equal_canonical_names(rr.label, name))) {
             continue;
         }
-        work.sigs.add_rr(z, rr);
+        if (rr.type === TYPE_RRSIG) {
+            const key = content_key(rr);
+            if (seen.has(key)) continue;
+            seen.add(key);
+        }
+        z.add_rr(rr);
         if (rr.type === TYPE_DNSKEY) {
             work.add_evidence(result.evidence, 'dnskeys', rr.label, rr.value);
         } else if (rr.type === TYPE_DS) {
@@ -646,6 +671,12 @@ function apply_records(records: ResourceRecord[], z: DNSSecZone, name: string, q
         if (rr.type === qtype && equal_canonical_names(rr.label, name)) matching++;
     }
     return matching;
+}
+
+// content_key names an RRSIG record by its content: two that differ in the
+// TTL are the same one (RFC 2181 §5).
+function content_key(rr: ResourceRecord): string {
+    return `${canonical_name(rr.label)} ${rr.rrclass} ${rr.value}`;
 }
 
 // Names the type an RRSIG covers, the type part of its evidence key, so
