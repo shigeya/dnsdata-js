@@ -17,6 +17,7 @@ import {
 import { ReasonCode, bogus_outcome } from './reason';
 import { SigChecker } from './sig_checks';
 import { add_zone_sigs } from './sigcheck';
+import { Verdict } from './verdict';
 import { type Verifier } from './verifier';
 import { Work, work_of } from './work';
 
@@ -42,12 +43,19 @@ export interface WildcardCheck {
 // the chain ends above the data that was not authenticated.
 export function proven_wildcard(v: Verifier, z: DNSSecZone, zone_name: string, owner: string, rrtype: number,
                                 sigs: readonly SigCheck[], result: Result): WildcardCheck {
-    const work = work_of(result);
+    const check = check_wildcard(z, zone_name, owner, rrtype, work_of(result));
+    if (check.failed?.verdict !== Verdict.Insecure) add_zone_sigs(v, result, zone_name, sigs);
+    return check;
+}
+
+// check_wildcard is proven_wildcard without the steps of the chain. The DS
+// rrset of a delegation goes through it too.
+export function check_wildcard(z: DNSSecZone, zone_name: string, owner: string, rrtype: number,
+                               work: Work): WildcardCheck {
     const wc = detect_wildcard(z, owner, rrtype, zone_name, work.sigs);
-    const proof = wc && prove_qname_non_existence(z, zone_name, wc.nextCloser, work);
-    if (proof?.span) return { failed: opt_out_outcome(proof.span) };
-    add_zone_sigs(v, result, zone_name, sigs);
     if (!wc) return {};
+    const proof = prove_qname_non_existence(z, zone_name, wc.nextCloser, work);
+    if (proof?.span) return { failed: opt_out_outcome(proof.span) };
     if (!proof) {
         return {
             failed: bogus_outcome(zone_name,

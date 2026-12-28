@@ -37,7 +37,7 @@ import {
 import { try_cname, try_dname } from './alias';
 import { type Denial, is_qtype_or_meta, no_ds_proof, opt_out_outcome } from './negative';
 import { ancestors_of, prove_no_data, prove_nx_domain } from './leaf_negative';
-import { proven_wildcard } from './wildcard';
+import { check_wildcard, proven_wildcard } from './wildcard';
 import { build_answer } from './answer';
 import { negative_soa } from './negative_soa';
 import { ReasonCode, bogus_outcome, check_rrset } from './reason';
@@ -358,6 +358,15 @@ async function descend_into(v: Verifier, parent: DNSSecZone, parentName: string,
         return {
             status: 'bogus', reason: `DS rrset for ${childName} did not verify under ${parentName}`,
             code: dsCheck.code, answer, sigs: dsCheck.sigs,
+        };
+    }
+    const { failed } = check_wildcard(answer, parentName, childName, TYPE_DS, work_of(result));
+    if (failed?.verdict === Verdict.Insecure) {
+        return { status: 'insecure', reason: failed.insecureReason ?? '', code: ReasonCode.OptOut };
+    }
+    if (failed) {
+        return {
+            status: 'bogus', reason: failed.bogusReason ?? '', code: failed.reasonCode, answer, sigs: dsCheck.sigs,
         };
     }
     if (ds_set_unusable(answer, childName)) {
