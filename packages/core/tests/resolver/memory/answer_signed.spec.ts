@@ -11,6 +11,7 @@ import { RRTypeName } from '../../../src/types/dns_type_table';
 import { Resolver } from '../../../src/verifier/resolver';
 import { Result } from '../../../src/verifier/result';
 import { Verifier } from '../../../src/verifier/verifier';
+import { format_generic_rdata } from '../../../src/wire/rdata_decoder';
 import { ResourceRecord, new_resource_record_with_rdata } from '../../../src/zone/dns_zone';
 import { MODES, REJECTED, SignedTest, T, outcome, validate } from './denial_helpers';
 import { expiration, fixedKey, inception, now, readZone } from './helpers';
@@ -24,6 +25,7 @@ ns A 192.0.2.1
 a A 192.0.2.10
 a A 192.0.2.11
 aaaa AAAA 2001:db8::1
+mapped AAAA ::ffff:192.0.2.1
 mx MX 65535 mail.test.
 srv SRV 1 65535 443 www.test.
 txt TXT "one word" "two"
@@ -151,6 +153,24 @@ it.each([
     const edit: Edit = (records) => [...of_type(records, 'RRSIG'), record(qname, qtype, received)];
     const res = await validate(w, new Edited(w.auth, [[qname, qtype, edit]]), 'label', qname, qtype);
     expect([outcome(res), res.answer?.records.map((rr) => rr.value)]).toEqual(['secure', [want]]);
+});
+
+// A signature covers the names in the RDATA of an RP in lowercase (RFC 4034
+// §6.2), also when the record is held as the octets received, and those are
+// what the answer has, once.
+it.each(['instead', 'next to it'])('answers an RP with other letter case in its octets, sent %s', async (how) => {
+    const signed = (await validate(w, w.auth, 'label', 'rp.test.', 'RP')).answer?.records.map((rr) => rr.rdata);
+    expect(signed).toHaveLength(1);
+    const octets = Buffer.from(signed![0], 'base64').map((c) => (c >= 0x61 && c <= 0x7a ? c - 0x20 : c));
+    const text = format_generic_rdata(octets);
+    for (const rr of [
+        record('rp.test.', 'RP', text),
+        new_resource_record_with_rdata('rp.test.', TTL, 'IN', 'RP', text, octets),
+    ]) {
+        const edit: Edit = (records) => [...(how === 'instead' ? of_type(records, 'RRSIG') : records), rr];
+        const res = await validate(w, new Edited(w.auth, [['rp.test.', 'RP', edit]]), 'label', 'rp.test.', 'RP');
+        expect([outcome(res), res.answer?.records.map((r) => r.rdata)]).toEqual(['secure', signed]);
+    }
 });
 
 // renamed validates a.test. A with the owner names and the signer spelled

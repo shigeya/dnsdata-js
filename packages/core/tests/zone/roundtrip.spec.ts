@@ -65,7 +65,7 @@ describe("RDATA round trip", () => {
     const vectors = load_rdata_vectors();
 
     it("loads all shared vectors", () => {
-        expect(vectors.length).toBe(42);
+        expect(vectors.length).toBe(43);
     });
 
     // Same bytes and expected strings as dnsdata-go
@@ -95,6 +95,26 @@ describe("RDATA round trip", () => {
             const rr = new ResourceRecord("example.com.", 300, CLASS_IN, v.type, value);
             expect({ value, wire: to_hex(wire_body_of(rr)) }).toEqual({ value, wire: v.rdata });
         }
+    });
+});
+
+// The shared vectors of values in a spelling that rdata_to_string does not
+// write.
+describe("RDATA from text", () => {
+    interface TextVector { type: number; text: string; rdata: string }
+    const file = path.join(__dirname, '..', 'testdata', 'rdata_from_text.json');
+    const doc = JSON.parse(fs.readFileSync(file, 'utf8')) as {
+        vectors: TextVector[]; malformed: Omit<TextVector, 'rdata'>[];
+    };
+
+    it.each(doc.vectors.map((v) => [v.type, v.text, v.rdata] as const))("type %i %s", (type, text, rdata) => {
+        const rr = new ResourceRecord("example.com.", 300, CLASS_IN, type, text);
+        expect(to_hex(wire_body_of(rr))).toBe(rdata);
+    });
+
+    it.each(doc.malformed.map((v) => [v.type, v.text] as const))("type %i %s is malformed", (type, text) => {
+        const rr = new ResourceRecord("example.com.", 300, CLASS_IN, type, text);
+        expect(() => rr.get_wire_body(new WireBuilder())).toThrow(/Presentation format error|is not|invalid IPv6 address/);
     });
 });
 
@@ -185,6 +205,15 @@ describe("txt_strings", () => {
         const pres = new ResourceRecord("example.", 60, "IN", "TXT", "\"hello\" \"\"");
         for (const rr of [generic, pres]) {
             expect(rr.txt_strings()).toEqual(["hello", ""]);
+        }
+    });
+
+    // Generic and presentation values of the shared vector alike.
+    it("keeps a BOM", () => {
+        const rdata = hex_bytes("09636166c3a920e29c9304efbbbf41");
+        for (const value of [format_generic_rdata(rdata), rdata_to_string(rdata, TYPE_TXT, rdata, 0)]) {
+            const [, bom] = new ResourceRecord("example.", 60, CLASS_IN, TYPE_TXT, value).txt_strings();
+            expect(to_hex(Buffer.from(bom, 'utf8'))).toBe("efbbbf41");
         }
     });
 

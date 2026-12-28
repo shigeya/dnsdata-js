@@ -133,22 +133,36 @@ function is_all_numbers(ns: readonly (number | null)[]): ns is readonly number[]
     return !ns.includes(null);
 }
 
+// Returns addr with an IPv4 address at its end (RFC 4291 §2.2) written as two
+// groups, or null when that is malformed or has a number with a zero in front.
+function without_ipv4_tail(addr: string): string | null {
+    const at = addr.lastIndexOf(':') + 1;
+    if (at === 0 || !addr.includes('.')) return addr;
+    const tail = addr.slice(at);
+    const ip = parse_ipv4(tail);
+    if (ip === null || /(^|\.)0[0-9]/.test(tail)) return null;
+    return `${addr.slice(0, at)}${((ip[0] << 8) | ip[1]).toString(16)}:${((ip[2] << 8) | ip[3]).toString(16)}`;
+}
+
 // Parse IPv6 address string to 16 bytes
-function parse_ipv6(addr: string): Uint8Array | null {
+function parse_ipv6(text: string): Uint8Array | null {
+    const addr = without_ipv4_tail(text);
+    if (addr === null) return null;
     let groups: string[];
 
     if (addr.indexOf('::') !== -1) {
-        const [left, right] = addr.split('::');
+        const [left, right, more] = addr.split('::');
+        if (more !== undefined) return null;
         const left_groups = left ? left.split(':') : [];
         const right_groups = right ? right.split(':') : [];
         const fill_count = 8 - left_groups.length - right_groups.length;
-        if (fill_count < 0) return null;
+        if (fill_count < 1) return null;
         groups = [...left_groups, ...Array(fill_count).fill('0'), ...right_groups];
     } else {
         groups = addr.split(':');
     }
 
-    if (groups.length !== 8) return null;
+    if (groups.length !== 8 || groups.some((group) => group.length > 4)) return null;
 
     const bytes = new Uint8Array(16);
     for (let i = 0; i < 8; i++) {
@@ -334,17 +348,18 @@ export class ResourceRecord {
     // Delegates to handler if available, otherwise builds per-type.
     //
     // A value in RFC 3597 generic form is written verbatim for any type,
-    // ahead of any handler, so its octets (and hence its canonical form)
-    // never pass through a re-encoding. Malformed generic RDATA throws
-    // DNSZonePresentationFormatError.
+    // ahead of any handler, so its octets never pass through a re-encoding.
+    // Malformed generic RDATA throws DNSZonePresentationFormatError.
     //
     // For types without a built-in or registered encoder, a record built
     // with new_resource_record_with_rdata writes the octets it was
-    // received as; any other record writes nothing. The fallback serves
-    // the types whose RDATA holds no compressible or case-folded names
-    // (TLSA, SMIMEA, SVCB, HTTPS, ...), so the received octets are their
-    // canonical form (RFC 4034 §6.2, RFC 3597 §4); the types that hold
-    // such names have built-in encoders.
+    // received as; any other record writes nothing.
+    //
+    // The encoders write the names of the types in RFC 4034 §6.2 in
+    // lowercase, but octets written as they are can hold such a name in the
+    // letter case received (RP, NAPTR, AFSDB, ...). The canonical form,
+    // which an RRSIG covers, is made where a signature is made or checked
+    // (DNSSecZone.create_digest_target).
     //
     // The handler comes from registry (default: default_registry()).
     get_wire_body(builder: WireBuilder, registry: Registry = default_registry()): void {

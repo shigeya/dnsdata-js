@@ -4,6 +4,7 @@
 
 import { WireBuilder, compare_uint8arrays } from '../wire/dns_wire_util';
 import { canonical_name } from '../wire/canonical_name';
+import { canonical_rdata } from '../wire/canonical_rdata';
 import { domain_name2wire } from '../wire/dns_wire';
 import { StringToRRType, RRTypeName } from '../types/dns_type_table';
 import { Zone, ResourceRecord, ResourceRecordHandler } from '../zone/dns_zone';
@@ -217,12 +218,17 @@ export class DNSSecZone extends Zone {
         }
     }
 
-    // wire_body returns RDLENGTH || RDATA of rr. Throws when it does not
-    // encode.
+    // wire_body returns RDLENGTH || RDATA of rr, with the RDATA in canonical
+    // form: a record held as octets is encoded with its names as received.
+    // Throws when it does not encode.
     private wire_body(rr: ResourceRecord): Uint8Array {
         const builder = new WireBuilder();
         rr.get_wire_body(builder, this.get_registry());
-        if (builder.length >= RDLENGTH_OCTETS) return builder.build();
+        if (builder.length >= RDLENGTH_OCTETS) {
+            const body = builder.build();
+            const rdata = canonical_rdata(rr.type, body.subarray(RDLENGTH_OCTETS));
+            return concat([body.subarray(0, RDLENGTH_OCTETS), rdata]);
+        }
         const own = this.get_registry() !== default_registry();
         throw new DNSZoneRDataFormatError(
             `no encoder for ${rr.label} ${RRTypeName(rr.type)} (call ${registration_for(rr.type, own)}, ` +

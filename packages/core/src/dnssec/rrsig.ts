@@ -8,15 +8,11 @@ import { ResourceRecord, ResourceRecordHandler } from '../zone/dns_zone';
 import { DNSZonePresentationFormatError } from '../dns_exception';
 import { DNSKey } from './dnskey';
 import { rrsig_labels } from './dnssec_util';
-import { decode_base64, trim_space, without_space } from './presentation';
+import { NUMBER, WORD, decode_base64, fields_and_text, parse_algorithm, trim_space, without_space } from './presentation';
 
 // Type covered, algorithm, labels, original TTL, expiration, inception, key
-// tag, signer and signature, which white space may split, line ends too (RFC
-// 4034 §3.2).
-const WORD = '([^\\t\\n\\f\\r ]+)';
-const NUMBER = '(\\d+)';
-const RRSIG_VALUE = new RegExp(
-    `^${[WORD, NUMBER, NUMBER, NUMBER, WORD, WORD, NUMBER, WORD, '([\\s\\S]+)'].join('[\\t\\n\\f\\r ]+')}$`);
+// tag, signer and signature.
+const RRSIG_VALUE = fields_and_text(WORD, WORD, NUMBER, NUMBER, WORD, WORD, NUMBER, WORD);
 
 const MAX_UINT32 = 0xffffffff;
 const DATE_LENGTH = 14; // YYYYMMDDhhmmss
@@ -78,7 +74,7 @@ export class RRSig extends ResourceRecordHandler {
             if (!m) throw new DNSZonePresentationFormatError("RRSIG: Presentation format error: " + value_or_label);
 
             this.type_covered = StringToRRType(m[1]);
-            this.algorithm = parse_uint(m[2], 8, 'RRSIG algorithm');
+            this.algorithm = parse_algorithm(m[2], 'RRSIG');
             this.labels = parse_uint(m[3], 8, 'RRSIG labels');
             this.original_ttl = parse_uint(m[4], 32, 'RRSIG original TTL');
             this.expire = RRSig.datetime_str_to_int(m[5]);

@@ -48,9 +48,9 @@ function parse_rdata_length(field: string): number {
 }
 
 // split_character_strings splits RDATA made of RFC 1035 §3.3
-// <character-string>s, decoding each as UTF-8.
+// <character-string>s, decoding each as UTF-8. A BOM is kept.
 export function split_character_strings(rdata: Uint8Array): string[] {
-    const decoder = new TextDecoder();
+    const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
     const out: string[] = [];
     let pos = 0;
     while (pos < rdata.length) {

@@ -11,7 +11,7 @@ import { domain_name2wire } from '../wire/dns_wire';
 import { parse_uint } from '../wire/uint';
 import { ResourceRecord, ResourceRecordHandler } from '../zone/dns_zone';
 import { DNSZonePresentationFormatError } from '../dns_exception';
-import { THREE_NUMBERS_AND_TEXT, decode_base64, trim_space, without_space } from './presentation';
+import { NUMBER, WORD, decode_base64, fields_and_text, parse_algorithm, trim_space, without_space } from './presentation';
 import { AlgoED25519, AlgoRSAMD5 } from '../types/algorithm';
 import {
     algo_to_hash,
@@ -157,6 +157,9 @@ function load_rsa_public_key_rfc3110(key_data: Uint8Array): crypto.KeyObject {
     return crypto.createPublicKey({ key: jwk, format: 'jwk' });
 }
 
+// Flags, protocol, algorithm and key.
+const DNSKEY_VALUE = fields_and_text(NUMBER, NUMBER, WORD);
+
 export class DNSKey extends ResourceRecordHandler {
     readonly flags: number;
     readonly protocol: number;
@@ -173,11 +176,11 @@ export class DNSKey extends ResourceRecordHandler {
         if (typeof flags_or_value === 'string') {
             // Parse from presentation format: "{flags} {protocol} {algorithm} {base64key}"
             // The key must not be empty (UF-013; dnsdata-go `ParseDNSKey` rejects it too).
-            const m = trim_space(flags_or_value).match(THREE_NUMBERS_AND_TEXT);
+            const m = trim_space(flags_or_value).match(DNSKEY_VALUE);
             if (!m) throw new DNSZonePresentationFormatError("DNSKEY: Presentation format error: " + flags_or_value);
             this.flags = parse_uint(m[1], 16, 'DNSKEY flags');
             this.protocol = parse_uint(m[2], 8, 'DNSKEY protocol');
-            this.algorithm = parse_uint(m[3], 8, 'DNSKEY algorithm');
+            this.algorithm = parse_algorithm(m[3], 'DNSKEY');
             const key_octets = decode_base64(without_space(m[4]));
             if (key_octets === null) throw new DNSZonePresentationFormatError(`DNSKEY key: "${m[4]}" is not base64`);
             this.key_data = key_octets;

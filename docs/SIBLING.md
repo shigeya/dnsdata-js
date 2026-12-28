@@ -105,6 +105,8 @@ mechanical. TS paths are relative to `packages/core/src/`:
 | (`ErrConfig` in `resolver/memory/memory.go`) | `resolver/memory/errors.ts`       | `MemoryConfigError` |
 | `resolver/memory/*_test.go`               | `../tests/resolver/memory/*.spec.ts` | Hierarchy, authority, example and shared-vector tests (UP-014) |
 | `testdata/rdata_roundtrip.json`           | `../tests/testdata/rdata_roundtrip.json` | Shared RDATA round-trip vectors; byte-identical, generated on the Go side only (UP-010) |
+| `testdata/rdata_from_text.json`           | `../tests/testdata/rdata_from_text.json` | Shared vectors of values as text and their RDATA; byte-identical (UF-037, UF-038) |
+| `internal/rdata/canonical.go`             | `wire/canonical_rdata.ts`            | Canonical form of RDATA held as octets, with the shared vectors `testdata/canonical_rdata.json` (UF-036) |
 | `testdata/signed/`                        | `../tests/testdata/signed/`          | Shared signed hierarchy and expected verdicts; byte-identical, generated on the Go side only |
 | `testdata/bind/`                          | `../tests/testdata/bind/`            | A zone signed by BIND with mixed-case names (UF-008); byte-identical, copied from the Go side |
 | (distributed via per-package `errors.go`) | `dns_exception.ts`                   | TS-specific exception hierarchy (`DNSWireError`, `UnknownOpCodeError`, …); Go uses sentinel `errors.Is`-friendly vars per package |

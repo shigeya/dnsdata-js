@@ -7,6 +7,7 @@ import { DNSSecZone } from '../dnssec/dnssec_zone';
 import { RRSig } from '../dnssec/rrsig';
 import { StringToRRType } from '../types/dns_type_table';
 import { ascii_lower, canonical_name } from '../wire/canonical_name';
+import { canonical_rdata } from '../wire/canonical_rdata';
 import { WireBuilder } from '../wire/dns_wire_util';
 import { format_generic_rdata, rdata_to_string } from '../wire/rdata_decoder';
 import { ResourceRecord } from '../zone/dns_zone';
@@ -26,7 +27,7 @@ const NAME_TYPES: ReadonlySet<number> = new Set(
 export function signed_rdata(z: DNSSecZone, rr: ResourceRecord): Uint8Array {
     const builder = new WireBuilder();
     rr.get_wire_body(builder, z.get_registry());
-    return builder.build().subarray(RDLENGTH_OCTETS);
+    return canonical_rdata(rr.type, builder.build().subarray(RDLENGTH_OCTETS));
 }
 
 // signed_value returns the presentation form of rdata, the signed_rdata of
