@@ -64,9 +64,12 @@ export function verify_with(verified: VerifiedSignatures | null, data: Uint8Arra
     const compute = (key: DNSKey): boolean => key.verify(data, signature);
     if (verified === null || signature.length > MAX_REMEMBERED_SIGNATURE_OCTETS) return compute;
     const names = verified['names'];
-    const digest = sha256([data]); // once: any number of keys can have one tag
+    // Once, as any number of keys can have one tag, and only for a key that
+    // needs it.
+    let digest: Buffer | undefined;
     return (key) => {
         if (key.key_data.length > MAX_REMEMBERED_KEY_OCTETS || !computes_as_dnskey(key)) return compute(key);
+        digest ??= sha256([data]);
         const name = name_of_signature(key, digest, signature);
         if (names.has(name)) return true;
         const is_verified = compute(key);
