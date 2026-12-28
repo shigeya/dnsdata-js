@@ -71,6 +71,8 @@ describe('DNSSecZone.check_rrsig', () => {
             SigStatus.Expired, false],
         ['not yet valid', (z: DNSSecZone, s: RRSig) => { z.set_clock(at(INCEPTION - 2 * SECONDS_PER_DAY)); return s; },
             SigStatus.NotYetValid, false],
+        ['a clock without a time as expired', (z: DNSSecZone, s: RRSig) => { z.set_clock(at(NaN)); return s; },
+            SigStatus.Expired, false],
         ['no matching key', (_z: DNSSecZone, s: RRSig) => rrsig_with(s, { key_tag: (s.key_tag + 1) & 0xffff }),
             SigStatus.NoMatchingKey, false],
         ['invalid', (_z: DNSSecZone, s: RRSig) => flip(s), SigStatus.Invalid, false],

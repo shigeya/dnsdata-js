@@ -122,13 +122,13 @@ export class DNSSecZone extends Zone {
     }
 
     // validity_status places the zone's clock against rrsig's window
-    // (both ends inclusive). Verified means inside, or no clock set.
+    // (both ends inclusive). Verified means inside, or no clock set. With an
+    // invalid Date the window cannot be checked, and nothing verifies.
     private validity_status(rrsig: RRSig): SigStatus {
         if (this._now === null) return SigStatus.Verified;
         const t = Math.floor(this._now().getTime() / MILLISECONDS_PER_SECOND);
         if (t < rrsig.inception) return SigStatus.NotYetValid;
-        if (t > rrsig.expire) return SigStatus.Expired;
-        return SigStatus.Verified;
+        return t <= rrsig.expire ? SigStatus.Verified : SigStatus.Expired;
     }
 
     // add_sep marks name as a secure entry point. The mark is
