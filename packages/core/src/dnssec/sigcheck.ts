@@ -23,7 +23,7 @@ export enum SigStatus {
     UnsupportedAlgorithm = 'unsupported-algorithm',
     // No DNSKEY at the signer name has the RRSIG's key tag and
     // algorithm, or none of those is a zone key (the Zone Key flag set,
-    // and protocol 3), or none is accepted in the requested
+    // protocol 3, not revoked), or none is accepted in the requested
     // KeyVerifyMode (e.g. in KSK mode, a key that is neither trusted
     // nor matched by a parent DS).
     NoMatchingKey = 'no-matching-key',
@@ -71,10 +71,14 @@ export function verifiable_algorithm(algorithm: number): boolean {
 // The only valid DNSKEY protocol (RFC 4034 §2.1.2).
 const PROTOCOL_DNSSEC = 3;
 
+// The REVOKE flag (RFC 5011 §7).
+const FLAG_REVOKE = 0x0080;
+
 // signs_zone_data reports whether key may verify RRSIGs: a key without the
-// Zone Key flag (RFC 4034 §2.1.1), or with another protocol, must not.
+// Zone Key flag (RFC 4034 §2.1.1), or with another protocol, must not, nor
+// one that its zone has revoked (RFC 5011 §2.1).
 export function signs_zone_data(key: DNSKey): boolean {
-    return key.is_zone_key() && key.protocol === PROTOCOL_DNSSEC;
+    return key.is_zone_key() && key.protocol === PROTOCOL_DNSSEC && (key.flags & FLAG_REVOKE) === 0;
 }
 
 // verify_with_any checks a signature under each key in turn with verify

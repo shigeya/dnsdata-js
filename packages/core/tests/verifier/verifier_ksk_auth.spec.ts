@@ -96,14 +96,17 @@ describe('Verifier KSK authentication: KSK without the SEP flag', () => {
 
 //////////////////////////////////////////////////////////// not a zone key
 
-// A DNSKEY verifies RRSIGs only with its Zone Key flag set and protocol 3
-// (RFC 4034 §2.1.1, §2.1.2; RFC 4035 §5.3.1). Ports dnsdata-go
+// A DNSKEY verifies RRSIGs only with its Zone Key flag set, protocol 3 (RFC
+// 4034 §2.1.1, §2.1.2; RFC 4035 §5.3.1), and its REVOKE flag not set (RFC
+// 5011 §2.1). Ports dnsdata-go
 // `verifier/zonekey_test.go` and `dnssec/zonekey_test.go`.
 describe.each([
     ['no flag', 0, DNSKEY_PROTOCOL],
     ['SEP without zone key', 1, DNSKEY_PROTOCOL],
     ['protocol 2', FLAGS_KSK, 2],
     ['protocol 0', FLAGS_ZSK, 0],
+    ['revoked KSK', 0x0181, DNSKEY_PROTOCOL],
+    ['revoked ZSK', 0x0180, DNSKEY_PROTOCOL],
 ])('a key that is not a zone key: %s', (_name, flags, protocol) => {
     const form = { kskFlags: flags, kskProtocol: protocol };
 
