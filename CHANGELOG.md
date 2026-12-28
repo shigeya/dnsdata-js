@@ -12,6 +12,29 @@ co-developed under the model described in
 "is your TS verifier as featureful as the Go one of the same
 version?" question answerable at a glance.
 
+## [Unreleased]
+
+### Security
+
+- **A revoked DNSKEY is not used** (dnsdata-go UF-041): a key with the REVOKE
+  flag verifies no signature (RFC 5011 §2.1). Affects every version through
+  v0.23.0.
+- **No signature verifies when `now` returns an invalid `Date`** (UF-042). It
+  turned the check of the validity period off. Affects v0.7.0 through v0.23.0.
+- **A DS RRset expanded from a wildcard needs its proof** (UF-043), as every
+  other RRset does (RFC 4035 §5.3.4). Only a zone with a DS at a wildcard is
+  concerned. Affects every version through v0.23.0.
+
+### Fixed
+
+- A signature over RP, NAPTR, AFSDB and other types without a decoder
+  verifies when a name in the RDATA has uppercase letters (UF-036).
+- An IPv6 address that ends in an IPv4 one is read, and some malformed ones,
+  such as one with two `::`, are not (UF-037).
+- The algorithm of a DNSKEY, RRSIG or DS given as text may be its mnemonic
+  (UF-038).
+- `txt_strings` keeps a BOM when the value is in generic form (UF-039).
+
 ## [0.23.0] — 2026-12-28
 
 ### Added
