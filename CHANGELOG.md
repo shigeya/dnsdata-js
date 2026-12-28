@@ -19,11 +19,19 @@ version?" question answerable at a glance.
 - **A revoked DNSKEY is not used** (dnsdata-go UF-041): a key with the REVOKE
   flag verifies no signature (RFC 5011 §2.1). Affects every version through
   v0.23.0.
-- **No signature verifies when `now` returns an invalid `Date`** (UF-042). It
-  turned the check of the validity period off. Affects v0.7.0 through v0.23.0.
+- **A `now` that returns an invalid `Date` is an error** (UF-042). It turned
+  the check of the validity period off. Affects v0.7.0 through v0.23.0. See
+  Changed.
 - **A DS RRset expanded from a wildcard needs its proof** (UF-043), as every
   other RRset does (RFC 4035 §5.3.4). Only a zone with a DS at a wildcard is
   concerned. Affects every version through v0.23.0.
+
+### Changed
+
+- `Verifier.validate()` rejects with a `TypeError`, before any query, when
+  `VerifierOptions.now` returns an invalid `Date`; the signature checks of a
+  `DNSSecZone` with such a clock (`set_clock`) throw it. Without a `now`, or
+  with one that returns valid dates, nothing changes.
 
 ### Fixed
 

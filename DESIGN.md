@@ -84,7 +84,7 @@ const result: Result = await verifier.validate(
 interface VerifierOptions {
     resolver: Resolver;                     // required transport
     trustAnchors?: RootAnchors;             // overrides IANA roots
-    now?: () => Date;                       // clock for the RRSIG validity window
+    now?: () => Date;                       // clock for the RRSIG validity window (invalid Date: TypeError)
     cache?: Cache;                          // pluggable cache (UP-008)
     verifiedSignatures?: VerifiedSignatures; // compute shared signatures once (UP-027)
     registry?: Registry;                    // RR handlers (default: DNSSEC handlers)

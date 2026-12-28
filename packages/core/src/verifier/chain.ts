@@ -6,6 +6,7 @@
 
 import * as crypto from 'crypto';
 import { ResourceRecord } from '../zone/dns_zone';
+import { unix_seconds } from '../dnssec/clock';
 import { DNSSecZone, KeyVerifyMode } from '../dnssec/dnssec_zone';
 import { DNSKey, DNSRR_DS, DNSRR_NSEC } from '../dnssec/dnssec_rr';
 import { RRSig } from '../dnssec/rrsig';
@@ -79,6 +80,7 @@ export async function validate(v: Verifier, qname: string, qtype: number, signal
     if (!qname) {
         throw new VerifierInvalidQNameError('verifier: qname is empty');
     }
+    unix_seconds(v.now); // throws before any query when the clock gives no time
     const result: Result = {
         verdict: Verdict.Indeterminate,
         chain: [],

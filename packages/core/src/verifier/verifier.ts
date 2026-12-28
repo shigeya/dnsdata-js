@@ -54,8 +54,8 @@ export interface VerifierOptions {
     // Optional. Source of "now" used when comparing against RRSIG
     // inception / expiration windows (RFC 4035 §5.3.1, both ends
     // inclusive). A signature outside its window does not verify, so
-    // the chain is Bogus, as it is when now returns an invalid Date.
-    // Defaults to the system clock.
+    // the chain is Bogus. validate() rejects with a TypeError when now
+    // returns an invalid Date. Defaults to the system clock.
     now?: () => Date;
 
     // Optional. Pluggable cache consulted before every Resolver.query

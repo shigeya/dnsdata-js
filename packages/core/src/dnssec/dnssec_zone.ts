@@ -10,6 +10,7 @@ import { StringToRRType, RRTypeName } from '../types/dns_type_table';
 import { Zone, ResourceRecord, ResourceRecordHandler } from '../zone/dns_zone';
 import { Registry, default_registry } from '../zone/registry';
 import { DNSZoneRDataFormatError } from '../dns_exception';
+import { unix_seconds } from './clock';
 import { DNSKey, RRSig, DNSRR_DS } from './dnssec_rr';
 import { equal_canonical_names, label_count, last_n_labels, signer_contains, wildcard_at } from './dnssec_util';
 import { SigResult, SigStatus, as_error, rrset_verified, signs_zone_data, verify_with_any } from './sigcheck';
@@ -27,7 +28,6 @@ export enum KeyVerifyMode {
 
 // Octets of RDLENGTH that prefix each RR body built by get_wire_body.
 const RDLENGTH_OCTETS = 2;
-const MILLISECONDS_PER_SECOND = 1000;
 
 // The types register_dnssec_handlers installs.
 const DNSSEC_HANDLER_TYPES: ReadonlySet<number> = new Set(
@@ -103,7 +103,8 @@ export class DNSSecZone extends Zone {
     // set_clock makes [verify_rrsig] reject an RRSIG whose validity
     // window (RFC 4034 §3.1.5, RFC 4035 §5.3.1) does not contain now().
     // Both ends are inclusive. With no clock set (the default, or null)
-    // the window is not checked. Ports dnsdata-go `Zone.SetClock`.
+    // the window is not checked. When now returns an invalid Date, the
+    // checks throw a TypeError. Ports dnsdata-go `Zone.SetClock`.
     set_clock(now: (() => Date) | null): void {
         this._now = now;
     }
@@ -122,13 +123,13 @@ export class DNSSecZone extends Zone {
     }
 
     // validity_status places the zone's clock against rrsig's window
-    // (both ends inclusive). Verified means inside, or no clock set. With an
-    // invalid Date the window cannot be checked, and nothing verifies.
+    // (both ends inclusive). Verified means inside, or no clock set.
     private validity_status(rrsig: RRSig): SigStatus {
         if (this._now === null) return SigStatus.Verified;
-        const t = Math.floor(this._now().getTime() / MILLISECONDS_PER_SECOND);
+        const t = unix_seconds(this._now);
         if (t < rrsig.inception) return SigStatus.NotYetValid;
-        return t <= rrsig.expire ? SigStatus.Verified : SigStatus.Expired;
+        if (t > rrsig.expire) return SigStatus.Expired;
+        return SigStatus.Verified;
     }
 
     // add_sep marks name as a secure entry point. The mark is

@@ -71,8 +71,6 @@ describe('DNSSecZone.check_rrsig', () => {
             SigStatus.Expired, false],
         ['not yet valid', (z: DNSSecZone, s: RRSig) => { z.set_clock(at(INCEPTION - 2 * SECONDS_PER_DAY)); return s; },
             SigStatus.NotYetValid, false],
-        ['a clock without a time as expired', (z: DNSSecZone, s: RRSig) => { z.set_clock(at(NaN)); return s; },
-            SigStatus.Expired, false],
         ['no matching key', (_z: DNSSecZone, s: RRSig) => rrsig_with(s, { key_tag: (s.key_tag + 1) & 0xffff }),
             SigStatus.NoMatchingKey, false],
         ['invalid', (_z: DNSSecZone, s: RRSig) => flip(s), SigStatus.Invalid, false],
@@ -96,6 +94,15 @@ describe('DNSSecZone.check_rrsig', () => {
         } else {
             expect(z.verify_rrsig(LEAF, TYPE_A, sig, KeyVerifyMode.None)).toBe(want === SigStatus.Verified);
         }
+    });
+
+    it('throws a TypeError when the clock returns an invalid Date', () => {
+        const z = signed_zone();
+        const sig = z.find_rrsigs(LEAF, TYPE_A)[0];
+        z.set_clock(at(NaN));
+        expect(() => z.check_rrsig(LEAF, TYPE_A, sig, KeyVerifyMode.None)).toThrow(TypeError);
+        expect(() => z.check_rrset(LEAF, TYPE_A, KeyVerifyMode.None)).toThrow(TypeError);
+        expect(() => z.verify_rrset(LEAF, TYPE_A, KeyVerifyMode.None)).toThrow(TypeError);
     });
 
     it('reports no-matching-key when the key mode accepts no candidate', () => {

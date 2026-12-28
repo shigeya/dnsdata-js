@@ -3,6 +3,7 @@
 // the text and the TTL the record was received with.
 // Ports dnsdata-go `verifier/signed.go`.
 
+import { unix_seconds } from '../dnssec/clock';
 import { DNSSecZone } from '../dnssec/dnssec_zone';
 import { RRSig } from '../dnssec/rrsig';
 import { StringToRRType } from '../types/dns_type_table';
@@ -15,7 +16,6 @@ import type { Verifier } from './verifier';
 
 // Octets of RDLENGTH in front of the RDATA written by get_wire_body.
 const RDLENGTH_OCTETS = 2;
-const MILLISECONDS_PER_SECOND = 1000;
 
 // The types whose value keeps the letter case received: case has a meaning
 // in none of the fields next to their names.
@@ -63,7 +63,7 @@ function spelled_as(signed: string, received: string): string {
 // verified ones over the record, lets it be used if that is shorter: its
 // original TTL, and no longer than until it expires (RFC 4035 §5.3.3).
 export function signed_ttl(v: Verifier, ttl: number, sigs: readonly RRSig[]): number {
-    const now = Math.floor(v.now().getTime() / MILLISECONDS_PER_SECOND);
+    const now = unix_seconds(v.now);
     const usable = sigs.map((sig) => Math.min(sig.original_ttl, sig.expire - now));
     return Math.min(ttl, Math.max(0, ...usable));
 }

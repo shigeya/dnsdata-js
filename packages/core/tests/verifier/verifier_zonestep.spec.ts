@@ -109,7 +109,6 @@ describe('ZoneStep.signatures', () => {
             'com.', 'com./DS=invalid', false],
         ['expired root', () => ({ now: () => new Date((EXPIRE + 2 * SECONDS_PER_DAY) * 1000) }),
             '.', './DNSKEY=expired', false],
-        ['a clock without a time', () => ({ now: () => new Date(NaN) }), '.', './DNSKEY=expired', false],
         ['invalid answer signature', (c: ThreeLevelChain) => { tamper_rrsigs(c, LEAF_NAME, TYPE_A); return {}; },
             LEAF_ZONE, 'example.com./DS=verified example.com./DNSKEY=verified www.example.com./A=invalid', true],
     ] as const)('ends a Bogus chain with the failing zone (%s)', async (_name, setup, zone, summary, signed) => {
