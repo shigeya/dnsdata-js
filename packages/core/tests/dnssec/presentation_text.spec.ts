@@ -1,6 +1,7 @@
 // Which texts of the records a chain is made of are read, and as what: the
 // same as in dnsdata-go and dnsdata-rs.
 
+import { DNSZonePresentationFormatError } from '../../src/dns_exception';
 import { DNSRR_DS } from '../../src/dnssec/ds';
 import { DNSKey } from '../../src/dnssec/dnskey';
 import { DNSRR_NSEC3 } from '../../src/dnssec/nsec3';
@@ -106,6 +107,15 @@ describe('hexadecimal', () => {
             expect(() => ds(DS(text))).toThrow('DS digest');
             expect(() => salt(NSEC3(text))).toThrow('NSEC3 salt');
         }
+    });
+});
+
+describe('the next hash of an NSEC3', () => {
+    it.each([
+        '1 1 0 - 0P9MHAVEQVM6T7VBL%5LOP2U3T2RP3TOM A RRSIG',
+        '48 48 12336 - Y A',
+    ])('that is not base32hex is an error in the format: %j', (text) => {
+        expect(() => new DNSRR_NSEC3(null, text)).toThrow(DNSZonePresentationFormatError);
     });
 });
 

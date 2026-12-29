@@ -229,7 +229,7 @@ function base32hex_decode(input: string): Uint8Array {
     for (let i = 0; i < end; i++) {
         const value = BASE32HEX_VALUES.get(text.charCodeAt(i));
         if (value === undefined) {
-            throw new Error(`Invalid base32hex character: ${String.fromCodePoint(text.codePointAt(i) ?? 0)}`);
+            throw new DNSZonePresentationFormatError(`Invalid base32hex character: ${String.fromCodePoint(text.codePointAt(i) ?? 0)}`);
         }
         pending = ((pending << 5) | value) & 0xfff;
         pending_bits += 5;

@@ -44,6 +44,9 @@ version?" question answerable at a glance.
 - `txt_strings` keeps a BOM when the value is in generic form (UF-039).
 - The time `Zone.read_string` takes grows with the length of a large zone
   text, and no faster (UF-044).
+- An NSEC3 whose next hash is not base32hex throws a
+  `DNSZonePresentationFormatError`, as other malformed records do, and not a
+  plain `Error`.
 
 ## [0.23.0] — 2026-12-28
 
