@@ -42,6 +42,8 @@ version?" question answerable at a glance.
 - The algorithm of a DNSKEY, RRSIG or DS given as text may be its mnemonic
   (UF-038).
 - `txt_strings` keeps a BOM when the value is in generic form (UF-039).
+- The time `Zone.read_string` takes grows with the length of a large zone
+  text, and no faster (UF-044).
 
 ## [0.23.0] — 2026-12-28
 

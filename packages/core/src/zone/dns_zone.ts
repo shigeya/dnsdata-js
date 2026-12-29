@@ -551,6 +551,32 @@ function canonical_rdata(rr: ResourceRecord): Uint8Array {
     return builder.build().subarray(RDLENGTH_OCTETS);
 }
 
+// The characters besides \n that end a line for JavaScript. read_string splits
+// at \n only, and reads no comment, parenthesis or value in front of one.
+const OTHER_LINE_ENDS = ['\r', '\u2028', '\u2029'];
+
+function after_last_line_end(line: string): number {
+    return Math.max(...OTHER_LINE_ENDS.map((c) => line.lastIndexOf(c))) + 1;
+}
+
+// without_comment returns line without the comment at its end and the white
+// space in front of it.
+function without_comment(line: string): string {
+    const semicolon = line.indexOf(';', after_last_line_end(line));
+    if (semicolon < 0) return line;
+    let end = semicolon;
+    while (end > 0 && line[end - 1].trim() === '') end--;
+    return line.slice(0, end);
+}
+
+// split_at_last returns what is before and after the last c in line, or null
+// when it is not there.
+function split_at_last(line: string, c: string): [string, string] | null {
+    const at = line.lastIndexOf(c);
+    if (at < 0 || after_last_line_end(line) > 0) return null;
+    return [line.slice(0, at), line.slice(at + 1)];
+}
+
 // Zone: collection of resource records with zone file parsing.
 //
 // Records of the same (owner name, type) form an RRset. Owner names that
@@ -624,18 +650,18 @@ export class Zone {
 
         for (let line of lines) {
             // Strip comments
-            line = line.replace(/\s*;.*$/, '');
+            line = without_comment(line);
 
             // Skip blank lines
             if (/^\s*$/.test(line)) continue;
 
             // Handle continuation with parentheses
             if (continuation) {
-                const close_match = line.match(/^(.*)\)(.*)$/);
-                if (close_match) {
-                    continuation += ' ' + close_match[1].trim();
-                    if (close_match[2].trim()) {
-                        continuation += ' ' + close_match[2].trim();
+                const closed = split_at_last(line, ')');
+                if (closed) {
+                    continuation += ' ' + closed[0].trim();
+                    if (closed[1].trim()) {
+                        continuation += ' ' + closed[1].trim();
                     }
                     line = continuation;
                     continuation = '';
@@ -644,11 +670,11 @@ export class Zone {
                     continue;
                 }
             } else {
-                const open_match = line.match(/^(.*)\((.*)$/);
-                if (open_match) {
-                    continuation = open_match[1].trim();
-                    if (open_match[2].trim()) {
-                        continuation += ' ' + open_match[2].trim();
+                const opened = split_at_last(line, '(');
+                if (opened) {
+                    continuation = opened[0].trim();
+                    if (opened[1].trim()) {
+                        continuation += ' ' + opened[1].trim();
                     }
                     continue;
                 }
@@ -674,7 +700,7 @@ export class Zone {
             }
 
             // Try parsing with explicit class: LABEL TTL CLASS TYPE VALUE
-            let m = line.match(/^(\S+)\s+(\d+)\s+(IN)\s+(\S+)\s+(.*)$/);
+            let m = line.match(/^(\S+)\s+(\d+)\s+(IN)\s+(\S+)\s+(\S.*|)$/);
             if (m) {
                 const label = origin ? this._qualify(m[1], origin) : m[1];
                 this.add_rr_from_parts(label, parseInt(m[2]), m[3], m[4], m[5]);
@@ -683,7 +709,7 @@ export class Zone {
             }
 
             // Try parsing without class: LABEL TTL TYPE VALUE
-            m = line.match(/^(\S+)\s+(\d+)\s+(\S+)\s+(.*)$/);
+            m = line.match(/^(\S+)\s+(\d+)\s+(\S+)\s+(\S.*|)$/);
             if (m) {
                 const label = origin ? this._qualify(m[1], origin) : m[1];
                 this.add_rr_from_parts(label, parseInt(m[2]), 'IN', m[3], m[4]);
@@ -693,7 +719,7 @@ export class Zone {
 
             // Try parsing with $TTL default: LABEL CLASS TYPE VALUE
             if (default_ttl > 0) {
-                m = line.match(/^(\S+)\s+(IN)\s+(\S+)\s+(.*)$/);
+                m = line.match(/^(\S+)\s+(IN)\s+(\S+)\s+(\S.*|)$/);
                 if (m) {
                     const label = origin ? this._qualify(m[1], origin) : m[1];
                     this.add_rr_from_parts(label, default_ttl, m[2], m[3], m[4]);
@@ -702,7 +728,7 @@ export class Zone {
                 }
 
                 // LABEL TYPE VALUE (no class, no TTL)
-                m = line.match(/^(\S+)\s+(\S+)\s+(.*)$/);
+                m = line.match(/^(\S+)\s+(\S+)\s+(\S.*|)$/);
                 if (m) {
                     // Only match if the second field looks like an RR type
                     try {
