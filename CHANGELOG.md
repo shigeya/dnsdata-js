@@ -12,7 +12,13 @@ co-developed under the model described in
 "is your TS verifier as featureful as the Go one of the same
 version?" question answerable at a glance.
 
-## [Unreleased]
+## [0.24.0] — 2026-12-29
+
+A security release, together with dnsdata-go and dnsdata-rs: a key that its
+zone has revoked was still used to verify the zone's data. **Every earlier version is affected;
+please upgrade.** The security advisory of this repository describes who is
+affected and how. Some answers get a different verdict (see Security,
+Changed and Fixed), hence a minor release.
 
 ### Security
 
