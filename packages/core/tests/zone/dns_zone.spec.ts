@@ -396,6 +396,14 @@ www TXT "a b" c
         expect(zone.all_records().map((rr) => rr.label)).toEqual(["b.example."]);
     });
 
+    // UF-053: a relative name gets the final dot, and no empty label.
+    it("takes relative names under $ORIGIN .", () => {
+        const zone = new Zone();
+        zone.read_string("$ORIGIN .\nwww 60 A 192.0.2.1\n@ 60 NS a.\n");
+        expect(zone.all_records().map((rr) => rr.to_string()).sort())
+            .toEqual([". 60 IN NS a.", "www. 60 IN A 192.0.2.1"]);
+    });
+
     it("FQDN names are not affected by $ORIGIN", () => {
         const zone_text = `$ORIGIN example.com.
 other.net. 3600 IN A 1.2.3.4

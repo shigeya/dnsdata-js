@@ -13,7 +13,10 @@
 import { WireBuilder } from '../../wire/dns_wire_util';
 import { domain_name2wire_preserve_case, parse_domain_name } from '../../wire/dns_wire';
 import { ascii_lower } from '../../wire/canonical_name';
+import { IPV4_LENGTH, IPV6_LENGTH, is_ipv4_mapped } from '../../wire/ip_format';
+import { parse_ipv4, parse_ipv6 } from '../../wire/ip_parse';
 import { parse_uint } from '../../wire/uint';
+import { parse_base64, parse_hex } from '../octets';
 import { ResourceRecord, ResourceRecordHandler } from '../dns_zone';
 import { DNSZonePresentationFormatError, DNSZoneRDataFormatError } from '../../dns_exception';
 
@@ -87,52 +90,29 @@ function encodePort(value: string): Uint8Array {
 // RFC 9460 §7.4: ipv4hint wire format: concatenated 4-byte IPv4 addresses
 function encodeIpv4Hint(value: string): Uint8Array {
     const addrs = value.split(',');
-    const result = new Uint8Array(addrs.length * 4);
-    for (let i = 0; i < addrs.length; i++) {
-        const octets = addrs[i].trim().split('.');
-        if (octets.length !== 4) {
-            throw new DNSZonePresentationFormatError(`SVCB: ipv4hint "${addrs[i]}" is not an IPv4 address`);
+    const result = new Uint8Array(addrs.length * IPV4_LENGTH);
+    addrs.forEach((addr, i) => {
+        const octets = parse_ipv4(addr.trim());
+        if (octets === null) {
+            throw new DNSZonePresentationFormatError(`SVCB: ipv4hint "${addr}" is not an IPv4 address`);
         }
-        for (let j = 0; j < 4; j++) {
-            result[i * 4 + j] = parse_uint(octets[j], 8, 'SVCB ipv4hint octet');
-        }
-    }
+        result.set(octets, i * IPV4_LENGTH);
+    });
     return result;
 }
 
-// RFC 9460 §7.4: ipv6hint wire format: concatenated 16-byte IPv6 addresses
+// RFC 9460 §7.4: ipv6hint wire format: concatenated 16-byte IPv6 addresses.
+// An IPv4-mapped address belongs in ipv4hint.
 function encodeIpv6Hint(value: string): Uint8Array {
     const addrs = value.split(',');
-    const result = new Uint8Array(addrs.length * 16);
-    for (let i = 0; i < addrs.length; i++) {
-        const bytes = ipv6ToBytes(addrs[i].trim());
-        result.set(bytes, i * 16);
-    }
-    return result;
-}
-
-// Parse an IPv6 address to 16 bytes
-function ipv6ToBytes(addr: string): Uint8Array {
-    const result = new Uint8Array(16);
-    // Handle :: expansion
-    const parts = addr.split('::');
-    let groups: string[] = [];
-    if (parts.length === 2) {
-        const left = parts[0] ? parts[0].split(':') : [];
-        const right = parts[1] ? parts[1].split(':') : [];
-        const fill = Math.max(0, 8 - left.length - right.length);
-        groups = [...left, ...Array(fill).fill('0'), ...right];
-    } else {
-        groups = addr.split(':');
-    }
-    if (groups.length !== 8) {
-        throw new DNSZonePresentationFormatError(`SVCB: ipv6hint "${addr}" is not an IPv6 address`);
-    }
-    for (let i = 0; i < 8; i++) {
-        const val = parse_uint(groups[i], 16, 'SVCB ipv6hint group', 16);
-        result[i * 2] = (val >> 8) & 0xff;
-        result[i * 2 + 1] = val & 0xff;
-    }
+    const result = new Uint8Array(addrs.length * IPV6_LENGTH);
+    addrs.forEach((addr, i) => {
+        const octets = parse_ipv6(addr.trim());
+        if (octets === null || is_ipv4_mapped(octets)) {
+            throw new DNSZonePresentationFormatError(`SVCB: ipv6hint "${addr}" is not an IPv6 address`);
+        }
+        result.set(octets, i * IPV6_LENGTH);
+    });
     return result;
 }
 
@@ -156,11 +136,11 @@ function encodeSvcParamValue(key: number, value: string): Uint8Array {
     case 2: return new Uint8Array(0);       // no-default-alpn (no value)
     case 3: return encodePort(value);       // port
     case 4: return encodeIpv4Hint(value);   // ipv4hint
-    case 5: return new Uint8Array(Buffer.from(value, 'base64'));  // ech (base64-encoded)
+    case 5: return parse_base64(value, 'SVCB ech');
     case 6: return encodeIpv6Hint(value);   // ipv6hint
     default:
         // RFC 9460 §2.1: Unknown keys with "keyNNNNN" use the value as-is (hex or escaped)
-        return new Uint8Array(Buffer.from(value, 'hex'));
+        return parse_hex(value, `SVCB key${key}`);
     }
 }
 

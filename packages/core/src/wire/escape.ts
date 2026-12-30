@@ -4,7 +4,7 @@
 // each label octet as one UTF-16 code unit (0x00–0xff); these helpers
 // escape the octets for presentation and read the escapes back.
 
-import { DNSWireBadEscapeError } from '../dns_exception';
+import { DNSWireBadEscapeError, DNSWireError } from '../dns_exception';
 
 // Presentation bounds: octets outside PRINTABLE_MIN..PRINTABLE_MAX are
 // written as \DDD.
@@ -12,6 +12,7 @@ const PRINTABLE_MIN = 0x21;
 const PRINTABLE_MAX = 0x7e;
 const ESCAPE_DIGITS = 3;
 const MAX_OCTET = 255;
+export const MAX_ASCII = 0x7f;
 const BACKSLASH = 0x5c;
 const DOT = 0x2e;
 
@@ -46,6 +47,9 @@ function is_digit(c: string): boolean {
 export function unescape_at(name: string, i: number): UnescapedOctet {
     if (i + 1 >= name.length) {
         throw new DNSWireBadEscapeError(`backslash at the end of "${name}"`);
+    }
+    if (name.charCodeAt(i + 1) > MAX_ASCII) {
+        throw new DNSWireError(`"${name[i + 1]}" is not ASCII in "${name}"`);
     }
     if (!is_digit(name[i + 1])) {
         return { octet: name.charCodeAt(i + 1), next: i + 2 };

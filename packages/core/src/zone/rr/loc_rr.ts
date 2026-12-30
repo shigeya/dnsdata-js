@@ -23,18 +23,26 @@ import { DNSZonePresentationFormatError } from '../../dns_exception';
 
 const EQUATOR = 2147483648;  // 2^31
 const ALT_OFFSET = 10000000; // 100,000m in centimeters
+const MAX_PRECISION = 9e9;   // 90,000,000.00m in centimeters (RFC 1876 §3)
+
+// roundHalfAway rounds a half away from zero, as Go's math.Round does.
+// Math.round takes it up: -12.5 to -12.
+function roundHalfAway(n: number): number {
+    return n < 0 ? -Math.round(-n) : Math.round(n);
+}
 
 // RFC 1876 §2: Encode size/precision value as one byte (mantissa * 10^exponent centimeters)
 function encodeSizePrecision(meters: number): number {
-    let cm = Math.round(meters * 100);
-    if (cm <= 0) return 0x00;  // 0e0 = 0
+    let cm = roundHalfAway(meters * 100);
+    if (cm < 0 || cm > MAX_PRECISION) {
+        throw new DNSZonePresentationFormatError(`LOC: size or precision ${meters} m is not in the range of the field`);
+    }
 
     let exp = 0;
-    while (cm >= 10 && exp < 9) {
+    while (cm >= 10) {
         cm = Math.round(cm / 10);
         exp++;
     }
-    if (cm > 9) cm = 9;
     return (cm << 4) | exp;
 }
 
@@ -69,7 +77,7 @@ function parseCoordinate(tokens: string[], startIdx: number, posChar: string, ne
     }
 
     // Convert to thousandths of arc-second
-    const totalMilliseconds = Math.round(
+    const totalMilliseconds = roundHalfAway(
         ((degrees * 3600) + (minutes * 60) + seconds) * 1000
     );
 
@@ -82,7 +90,7 @@ function parseCoordinate(tokens: string[], startIdx: number, posChar: string, ne
 // throws when the field does not hold it.
 function inUint32(n: number, what: string): number {
     if (n >= 0 && n < 2 ** 32) return n;
-    throw new DNSZonePresentationFormatError(`LOC: ${what} is out of range`);
+    throw new DNSZonePresentationFormatError(`LOC: ${what} is not in the range of the field`);
 }
 
 // Parse a decimal number, all of s
@@ -131,7 +139,7 @@ export class DNSRR_LOC extends ResourceRecordHandler {
             throw new DNSZonePresentationFormatError("LOC: missing altitude");
         }
         const altMeters = parseAltitude(tokens[idx++]);
-        this.altitude = inUint32(Math.round(altMeters * 100) + ALT_OFFSET, 'altitude');
+        this.altitude = inUint32(roundHalfAway(altMeters * 100) + ALT_OFFSET, 'altitude');
 
         // RFC 1876 §3: Optional fields with defaults
         // Size default: 1m, horiz_pre default: 10000m, vert_pre default: 10m

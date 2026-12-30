@@ -65,7 +65,7 @@ describe("RDATA round trip", () => {
     const vectors = load_rdata_vectors();
 
     it("loads all shared vectors", () => {
-        expect(vectors.length).toBe(43);
+        expect(vectors.length).toBe(46);
     });
 
     // Same bytes and expected strings as dnsdata-go
@@ -114,7 +114,7 @@ describe("RDATA from text", () => {
 
     it.each(doc.malformed.map((v) => [v.type, v.text] as const))("type %i %s is malformed", (type, text) => {
         const rr = new ResourceRecord("example.com.", 300, CLASS_IN, type, text);
-        expect(() => rr.get_wire_body(new WireBuilder())).toThrow(/Presentation format error|is not|invalid IPv6 address/);
+        expect(() => rr.get_wire_body(new WireBuilder())).toThrow(/Presentation format error|is not|empty label|invalid (IPv4 address|IPv6 address|hex|presentation)/);
     });
 });
 

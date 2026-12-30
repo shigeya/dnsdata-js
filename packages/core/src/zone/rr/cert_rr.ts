@@ -14,6 +14,7 @@
 
 import { WireBuilder } from '../../wire/dns_wire_util';
 import { parse_uint } from '../../wire/uint';
+import { parse_base64 } from '../octets';
 import { ResourceRecord, ResourceRecordHandler } from '../dns_zone';
 import { DNSZonePresentationFormatError } from '../../dns_exception';
 
@@ -54,8 +55,7 @@ export class DNSRR_CERT extends ResourceRecordHandler {
         this.key_tag = parse_uint(parts[1], 16, 'CERT key tag');
         this.algorithm = parse_uint(parts[2], 8, 'CERT algorithm');
         // Remaining parts are base64-encoded certificate (may be split across whitespace)
-        const b64 = parts.slice(3).join('');
-        this.certificate = new Uint8Array(Buffer.from(b64, 'base64'));
+        this.certificate = parse_base64(parts.slice(3).join(''), 'CERT certificate');
     }
 
     // RFC 4398 §2: type(2) + key_tag(2) + algorithm(1) + certificate(variable)

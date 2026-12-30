@@ -188,7 +188,6 @@ function renamed(owner: string, by: string): Promise<Result> {
 it.each([
     ['A.Test.', 'Test.', 'A.Test.', 'Test.'],
     ['\\097.test.', 'te\\115t.', 'a.test.', 'test.'],
-    ['.a.test.', '.test.', 'a.test.', 'test.'],
 ])('names %s and %s are answered as %s and %s', async (owner, by, want_owner, want_signer) => {
     const res = await renamed(owner, by);
     expect([outcome(res), res.answer?.records[0].name, res.answer?.signatures[0].signer])
@@ -197,7 +196,7 @@ it.each([
 
 // A name with an empty label in it has no wire form, so it is no spelling
 // of the name asked for.
-it.each([['a..test.', 'test.'], ['a.test.', 'test..']])('names %s and %s are not used', async (owner, by) => {
+it.each([['a..test.', 'test.'], ['.a.test.', 'test.'], ['a.test.', 'test..']])('names %s and %s are not used', async (owner, by) => {
     expect(outcome(await renamed(owner, by))).toMatch(REJECTED);
 });
 

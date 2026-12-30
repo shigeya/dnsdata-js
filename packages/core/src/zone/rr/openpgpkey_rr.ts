@@ -8,6 +8,7 @@
 //   Base64-encoded Transferable Public Key (RFC 4648 §4)
 
 import { WireBuilder } from '../../wire/dns_wire_util';
+import { parse_base64 } from '../octets';
 import { ResourceRecord, ResourceRecordHandler } from '../dns_zone';
 import { DNSZonePresentationFormatError } from '../../dns_exception';
 
@@ -17,11 +18,10 @@ export class DNSRR_OPENPGPKEY extends ResourceRecordHandler {
     constructor(rr: ResourceRecord | null, value: string) {
         super(rr);
         // RFC 7929 §2.2: Presentation format is base64-encoded key
-        const b64 = value.trim().replace(/\s+/g, '');
-        if (b64.length === 0) {
+        if (value.trim() === '') {
             throw new DNSZonePresentationFormatError("OPENPGPKEY: empty key data");
         }
-        this.key_data = new Uint8Array(Buffer.from(b64, 'base64'));
+        this.key_data = parse_base64(value, 'OPENPGPKEY key data');
     }
 
     // RFC 7929 §2.1: RDATA = raw key binary (no additional fields)

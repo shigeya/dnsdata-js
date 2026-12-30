@@ -6,6 +6,7 @@
 
 import { WireBuilder } from '../../wire/dns_wire_util';
 import { parse_uint } from '../../wire/uint';
+import { parse_hex } from '../octets';
 import { ResourceRecord, ResourceRecordHandler } from '../dns_zone';
 import { DNSZonePresentationFormatError } from '../../dns_exception';
 
@@ -24,7 +25,7 @@ export class DNSRR_TLSA extends ResourceRecordHandler {
         this.usage = parse_uint(m[1], 8, 'TLSA usage');
         this.selector = parse_uint(m[2], 8, 'TLSA selector');
         this.matching_type = parse_uint(m[3], 8, 'TLSA matching type');
-        this.certificate_association_data = new Uint8Array(Buffer.from(m[4].replace(/\s+/g, ''), 'hex'));
+        this.certificate_association_data = parse_hex(m[4], 'TLSA data');
     }
 
     // TLSA RDATA wire: rdlen(2) + usage(1) + selector(1) + matching_type(1) + data
@@ -56,7 +57,7 @@ export class DNSRR_SMIMEA extends ResourceRecordHandler {
         this.usage = parse_uint(m[1], 8, 'SMIMEA usage');
         this.selector = parse_uint(m[2], 8, 'SMIMEA selector');
         this.matching_type = parse_uint(m[3], 8, 'SMIMEA matching type');
-        this.certificate_association_data = new Uint8Array(Buffer.from(m[4].replace(/\s+/g, ''), 'hex'));
+        this.certificate_association_data = parse_hex(m[4], 'SMIMEA data');
     }
 
     // SMIMEA RDATA wire: rdlen(2) + usage(1) + selector(1) + matching_type(1) + data

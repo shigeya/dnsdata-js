@@ -6,12 +6,11 @@ import {
     DNSWirePointerLoopError,
     DNSWirePointerForwardError,
 } from '../dns_exception';
-import { escape_label, is_fully_qualified, unescape_at } from './escape';
+import { MAX_ASCII, escape_label, is_fully_qualified, unescape_at } from './escape';
 
 // RFC 1035 §2.3.4 size limits.
 const MAX_LABEL_LENGTH = 63;
 const MAX_NAME_LENGTH = 255;
-const MAX_OCTET = 0xff;
 const BACKSLASH = 0x5c;
 const DOT = 0x2e;
 
@@ -53,7 +52,6 @@ function encode_domain_name(domain_name: string, to_lower: boolean): Uint8Array 
     let used = 0;
 
     for (let i = 0; i < l;) {
-        const start = i;
         const label = used + 1; // after the length
         let end = label;
         for (let c = d.charCodeAt(i); i < l && c !== DOT; c = d.charCodeAt(i)) {
@@ -63,10 +61,10 @@ function encode_domain_name(domain_name: string, to_lower: boolean): Uint8Array 
                 octet = escape.octet;
                 i = escape.next;
             } else {
-                // A code unit above 0xff is no octet; its low 8 bits would
-                // be written as another character.
-                if (c > MAX_OCTET) {
-                    throw new DNSWireError(`"${d[i]}" is not an octet in "${domain_name}"`);
+                // An octet above 127 is written \DDD (RFC 1035 §5.1), and
+                // an internationalized name with A-labels (RFC 5890).
+                if (c > MAX_ASCII) {
+                    throw new DNSWireError(`"${d[i]}" is not ASCII in "${domain_name}"`);
                 }
                 i++;
             }
@@ -85,8 +83,8 @@ function encode_domain_name(domain_name: string, to_lower: boolean): Uint8Array 
             }
             wire[used] = end - label;
             used = end;
-        } else if (i < l && start !== 0) {
-            // An empty label mid-name (e.g. "a..b") is invalid.
+        } else if (l > 1) {
+            // Only the root, ".", has an empty label: not "a..b" or ".a".
             throw new DNSWireError(`empty label in "${domain_name}"`);
         }
 

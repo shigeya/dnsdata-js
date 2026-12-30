@@ -15,6 +15,7 @@ import { type RootAnchorDS } from '../dnssec/root_anchors';
 import { StringToRRType } from '../types/dns_type_table';
 import { equal_canonical_names } from '../dnssec/dnssec_util';
 import { canonical_name } from '../wire/canonical_name';
+import { domain_name2wire } from '../wire/dns_wire';
 import { split_labels } from '../wire/escape';
 import { Verdict, MAX_ALIAS_HOPS, combine_verdicts } from './verdict';
 import { DSSummary, HopOutcome, KeySummary, Result, SigCheck, ZoneStep } from './result';
@@ -80,6 +81,7 @@ export async function validate(v: Verifier, qname: string, qtype: number, signal
     if (!qname) {
         throw new VerifierInvalidQNameError('verifier: qname is empty');
     }
+    check_qname(qname);
     unix_seconds(v.now); // throws before any query when the clock gives no time
     const result: Result = {
         verdict: Verdict.Indeterminate,
@@ -93,6 +95,16 @@ export async function validate(v: Verifier, qname: string, qtype: number, signal
     } finally {
         end_memo(result);
         end_work(result);
+    }
+}
+
+// check_qname throws VerifierInvalidQNameError when qname has no wire form, so
+// that no query is made for it.
+function check_qname(qname: string): void {
+    try {
+        domain_name2wire(qname.trim());
+    } catch (err) {
+        throw new VerifierInvalidQNameError(`verifier: ${err instanceof Error ? err.message : String(err)}`);
     }
 }
 

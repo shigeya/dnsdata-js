@@ -53,7 +53,9 @@ describe('the numbers of RDATA', () => {
     it.each(FIELDS)('%s %s holds at most %i', (type, form, most) => {
         const largest = encode(type, form.replace('#', String(most)));
         expect(largest.length).toBeGreaterThan(2);
-        expect(encode(type, form.replace('#', `00${most}`))).toEqual(largest);
+        if (!form.includes('.0.2.')) { // an IPv4 address has no zeros in front
+            expect(encode(type, form.replace('#', `00${most}`))).toEqual(largest);
+        }
         for (const other of [most + 1, 2 ** 40, '-1', '+1', '1x', '0x1', '1.5', '']) {
             expect(() => encode(type, form.replace('#', String(other)))).toThrow();
         }

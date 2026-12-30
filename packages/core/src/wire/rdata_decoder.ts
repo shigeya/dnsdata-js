@@ -264,8 +264,11 @@ function decode_caa(rdata: Uint8Array): string {
     if (2 + tagLen > rdata.length) {
         throw new DNSRDataDecodeError('CAA tag truncated');
     }
-    let tag = '';
-    for (let i = 0; i < tagLen; i++) tag += String.fromCharCode(rdata[2 + i]);
+    const tag_octets = rdata.subarray(2, 2 + tagLen);
+    if (tagLen === 0 || tag_octets.some((c) => c <= 0x20 || c >= 0x7f)) {
+        return format_generic_rdata(rdata); // the zone parser would not read the tag back
+    }
+    const tag = String.fromCharCode(...tag_octets);
     return `${flags} ${tag} ${txt_quote(rdata.subarray(2 + tagLen))}`;
 }
 

@@ -48,8 +48,8 @@ export function limit_verifier(h: Hierarchy, edits: Edits, cutDiscovery: CutDisc
 
 // longest_name is a name of the most labels below branch in example.test.
 export function longest_name(branch: string): string {
-    const labels = Math.floor((255 - '\x07example\x04test\x00'.length) / '\x01a'.length);
-    return `${'a.'.repeat(labels - 1)}${branch}.example.test.`;
+    const labels = Math.floor((255 - '\x07example\x04test\x00'.length - `${branch}.`.length) / '\x01a'.length);
+    return `${'a.'.repeat(labels)}${branch}.example.test.`;
 }
 
 // unsigned_nsec3s returns n NSEC3 records of zone without RRSIGs, each with

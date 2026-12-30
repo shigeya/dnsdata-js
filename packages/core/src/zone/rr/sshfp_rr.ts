@@ -8,6 +8,7 @@
 
 import { WireBuilder } from '../../wire/dns_wire_util';
 import { parse_uint } from '../../wire/uint';
+import { parse_hex } from '../octets';
 import { ResourceRecord, ResourceRecordHandler } from '../dns_zone';
 import { DNSZonePresentationFormatError } from '../../dns_exception';
 
@@ -24,7 +25,7 @@ export class DNSRR_SSHFP extends ResourceRecordHandler {
 
         this.algorithm = parse_uint(m[1], 8, 'SSHFP algorithm');
         this.fp_type = parse_uint(m[2], 8, 'SSHFP fingerprint type');
-        this.fingerprint = new Uint8Array(Buffer.from(m[3].replace(/\s+/g, ''), 'hex'));
+        this.fingerprint = parse_hex(m[3], 'SSHFP fingerprint');
     }
 
     // RFC 4255 §3.1: rdlen(2) + algorithm(1) + fp_type(1) + fingerprint

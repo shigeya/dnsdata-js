@@ -6,6 +6,7 @@ import { WireBuilder } from '../wire/dns_wire_util';
 import { domain_name2wire } from '../wire/dns_wire';
 import { canonical_name } from '../wire/canonical_name';
 import { is_fully_qualified } from '../wire/escape';
+import { parse_ipv4, parse_ipv6 } from '../wire/ip_parse';
 import { check_uint, read_uint, type UintBits } from '../wire/uint';
 import { rdata_to_string, format_generic_rdata } from '../wire/rdata_decoder';
 import { StringToRRType, StringToRRClass, RRTypeName, RRClassName } from '../types/dns_type_table';
@@ -121,57 +122,6 @@ function rdata_uint(text: string, bits: UintBits, what: string): number {
     const n = read_uint(text, bits);
     if (n === null) throw new DNSZoneRDataFormatError(`${what}: "${text}" is not a number of ${bits} bits`);
     return n;
-}
-
-// Parse IPv4 address string to 4 bytes
-function parse_ipv4(addr: string): Uint8Array | null {
-    const bytes = addr.split('.').map((octet) => read_uint(octet, 8));
-    return bytes.length === 4 && is_all_numbers(bytes) ? Uint8Array.from(bytes) : null;
-}
-
-function is_all_numbers(ns: readonly (number | null)[]): ns is readonly number[] {
-    return !ns.includes(null);
-}
-
-// Returns addr with an IPv4 address at its end (RFC 4291 §2.2) written as two
-// groups, or null when that is malformed or has a number with a zero in front.
-function without_ipv4_tail(addr: string): string | null {
-    const at = addr.lastIndexOf(':') + 1;
-    if (at === 0 || !addr.includes('.')) return addr;
-    const tail = addr.slice(at);
-    const ip = parse_ipv4(tail);
-    if (ip === null || /(^|\.)0[0-9]/.test(tail)) return null;
-    return `${addr.slice(0, at)}${((ip[0] << 8) | ip[1]).toString(16)}:${((ip[2] << 8) | ip[3]).toString(16)}`;
-}
-
-// Parse IPv6 address string to 16 bytes
-function parse_ipv6(text: string): Uint8Array | null {
-    const addr = without_ipv4_tail(text);
-    if (addr === null) return null;
-    let groups: string[];
-
-    if (addr.indexOf('::') !== -1) {
-        const [left, right, more] = addr.split('::');
-        if (more !== undefined) return null;
-        const left_groups = left ? left.split(':') : [];
-        const right_groups = right ? right.split(':') : [];
-        const fill_count = 8 - left_groups.length - right_groups.length;
-        if (fill_count < 1) return null;
-        groups = [...left_groups, ...Array(fill_count).fill('0'), ...right_groups];
-    } else {
-        groups = addr.split(':');
-    }
-
-    if (groups.length !== 8 || groups.some((group) => group.length > 4)) return null;
-
-    const bytes = new Uint8Array(16);
-    for (let i = 0; i < 8; i++) {
-        const v = read_uint(groups[i], 16, 16);
-        if (v === null) return null;
-        bytes[i * 2] = (v >> 8) & 0xff;
-        bytes[i * 2 + 1] = v & 0xff;
-    }
-    return bytes;
 }
 
 function is_txt_space(ch: string): boolean {
@@ -401,7 +351,7 @@ export class ResourceRecord {
     }
 
     private _wire_body_a(builder: WireBuilder): void {
-        const ip = parse_ipv4(this.value);
+        const ip = parse_ipv4(this.value.trim());
         if (!ip) throw new DNSZoneRDataFormatError(`A: invalid IPv4 address "${this.value}"`);
         builder.append_uint16(4);
         builder.append_bytes(ip);
@@ -492,6 +442,9 @@ export class ResourceRecord {
         const m = this.value.match(/^(\d+)\s+(\S+)\s+(.*)$/);
         if (!m) throw new DNSZoneRDataFormatError(`CAA: invalid presentation "${this.value}"`);
         const flags = rdata_uint(m[1], 8, 'CAA flags');
+        if (!/^[\0-\x7f]*$/.test(m[2])) {
+            throw new DNSZoneRDataFormatError(`CAA: tag "${m[2]}" is not ASCII`);
+        }
         const tag = Buffer.from(m[2], 'ascii');
         const values = parse_txt_value(m[3]);
         if (values.length !== 1) {
@@ -652,7 +605,7 @@ export class Zone {
     private _qualify(name: string, origin: string): string {
         if (name === '@') return origin;
         if (is_fully_qualified(name)) return name; // `a\.` is relative (UF-014)
-        return name + '.' + origin;
+        return origin === '.' ? name + '.' : name + '.' + origin;
     }
 
     // Parse zone file text

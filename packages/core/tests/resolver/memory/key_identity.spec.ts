@@ -11,6 +11,7 @@ import { RRTypeName } from '../../../src/types/dns_type_table';
 import { CutDiscovery } from '../../../src/verifier/cut';
 import { Resolver } from '../../../src/verifier/resolver';
 import { Result } from '../../../src/verifier/result';
+import { domain_name2wire } from '../../../src/wire/dns_wire';
 import { ResourceRecord } from '../../../src/zone/dns_zone';
 import { DENIAL_KINDS, DenialKind, MODES, NSEC_KIND, REJECTED, SignedTest, T, outcome, validate } from './denial_helpers';
 import { expiration, fixedKey, inception, readZone } from './helpers';
@@ -87,10 +88,15 @@ function spellings(name: string): ReadonlyArray<readonly [string, string]> {
     ];
 }
 
-// can_sign_as reports whether an RRSIG value can name a signer so: without
-// white space, and of octets only.
+// can_sign_as reports whether an RRSIG value can name a signer so: it has a
+// wire form, and no white space.
 function can_sign_as(name: string): boolean {
-    return [...name].every((c) => c > ' ' && c <= '\u00ff');
+    try {
+        domain_name2wire(name);
+    } catch {
+        return false;
+    }
+    return !name.includes(' ');
 }
 
 // outsider is a key of no zone, and its DNSKEY record owned by owner.
