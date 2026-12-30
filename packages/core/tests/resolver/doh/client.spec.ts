@@ -57,7 +57,10 @@ function start_server(handler: Handler): Promise<StubServer> {
             const addr = server.address() as AddressInfo;
             resolve({
                 url: `http://127.0.0.1:${addr.port}/dns-query`,
-                close: () => new Promise<void>((res) => server.close(() => res())),
+                close: () => new Promise<void>((res) => {
+                    server.close(() => res());
+                    server.closeAllConnections(); // a response that never ends holds one
+                }),
             });
         });
     });
@@ -203,6 +206,75 @@ describe('DoHClient transport', () => {
         expect(err).toBeInstanceOf(DoHAllProvidersFailedError);
         expect((err as DoHAllProvidersFailedError).cause).toBeInstanceOf(DoHTransportError);
         expect(elapsed).toBeLessThan(500);
+    });
+
+    // UF-045: the deadline and the signal hold until the body is read. The
+    // server sends the header and a part of the body, and then nothing.
+    describe('a response whose body does not end', () => {
+        const PROMPTLY_MS = 2000;
+
+        async function stalling_server(status = 200, content_type = DOH_MEDIA_TYPE): Promise<StubServer> {
+            return track(await start_server((_req, res) => {
+                res.writeHead(status, { 'Content-Type': content_type });
+                res.write(Buffer.from(STUB_RESPONSE.subarray(0, 4)));
+            }));
+        }
+
+        async function failure_of(query: Promise<unknown>): Promise<{ err: unknown; elapsed: number }> {
+            const start = Date.now();
+            const err = await query.then(() => undefined, (e: unknown) => e);
+            return { err, elapsed: Date.now() - start };
+        }
+
+        test.each([
+            ['a good header', 200, DOH_MEDIA_TYPE, DoHTransportError],
+            ['an error status', 500, DOH_MEDIA_TYPE, DoHUnexpectedStatusError],
+            ['another content type', 200, 'text/plain', DoHUnexpectedContentTypeError],
+        ])('fails at timeout_ms after %s', async (_what, status, content_type, cause) => {
+            const srv = await stalling_server(status, content_type);
+            const c = new DoHClient({ providers: [srv.url], timeout_ms: 100 });
+            const { err, elapsed } = await failure_of(c.query('example.com.', TYPE_A));
+            expect(err).toBeInstanceOf(DoHAllProvidersFailedError);
+            expect((err as DoHAllProvidersFailedError).cause).toBeInstanceOf(cause);
+            expect(elapsed).toBeLessThan(PROMPTLY_MS);
+        });
+
+        test('goes on to the next provider', async () => {
+            const stalling = await stalling_server();
+            const good = track(await start_server(ok_handler));
+            const c = new DoHClient({ providers: [stalling.url, good.url], timeout_ms: 200 });
+            const out = await c.query('example.com.', TYPE_A);
+            expect(Array.from(out)).toEqual(Array.from(STUB_RESPONSE));
+        });
+
+        test('ends when the caller aborts', async () => {
+            const srv = await stalling_server();
+            const c = new DoHClient({ providers: [srv.url], timeout_ms: 60_000 });
+            const controller = new AbortController();
+            setTimeout(() => controller.abort(), 100);
+            const { err, elapsed } = await failure_of(
+                c.query('example.com.', TYPE_A, { signal: controller.signal }));
+            expect((err as DoHAllProvidersFailedError).cause).toBeInstanceOf(DoHTransportError);
+            expect(elapsed).toBeLessThan(PROMPTLY_MS);
+        });
+    });
+
+    // UF-046: a media type is compared without regard to case (RFC 9110
+    // §8.3.1), and as a whole.
+    test.each([
+        ['Application/DNS-Message', true],
+        ['application/dns-message; charset=utf-8', true],
+        ['application/dns-message ;x=y', true],
+        ['application/dns-messagexyz', false],
+        ['application/dns', false],
+    ])('content type %s is accepted: %s', async (content_type, accepted) => {
+        const srv = track(await start_server((_req, res) => {
+            res.setHeader('Content-Type', content_type);
+            res.end(Buffer.from(STUB_RESPONSE));
+        }));
+        const c = new DoHClient({ providers: [srv.url], timeout_ms: 2000 });
+        const outcome = await c.query('example.com.', TYPE_A).then(() => true, () => false);
+        expect(outcome).toBe(accepted);
     });
 
     // UF-018: the same order as dnsdata-go's DefaultProviders.

@@ -189,6 +189,19 @@ export class DoHClient {
             signal.addEventListener('abort', on_caller_abort, { once: true });
         }
 
+        // Both hold until the body is read (UF-045): a provider can stall
+        // after the header as well.
+        try {
+            return await this._exchange(url, query, controller.signal);
+        } finally {
+            clearTimeout(timer);
+            if (signal) signal.removeEventListener('abort', on_caller_abort);
+        }
+    }
+
+    // _exchange posts query to url and reads the response, until signal
+    // aborts.
+    private async _exchange(url: string, query: Uint8Array, signal: AbortSignal): Promise<Uint8Array> {
         let resp: Response;
         try {
             // `fetch` accepts a Uint8Array body in both Node 18+ undici
@@ -205,13 +218,10 @@ export class DoHClient {
                     'User-Agent': this._user_agent,
                 },
                 body,
-                signal: controller.signal,
+                signal,
             });
         } catch (err) {
             throw new DoHTransportError(url, err);
-        } finally {
-            clearTimeout(timer);
-            if (signal) signal.removeEventListener('abort', on_caller_abort);
         }
 
         if (resp.status < 200 || resp.status >= 300) {
@@ -222,11 +232,8 @@ export class DoHClient {
             throw new DoHUnexpectedStatusError(url, resp.status);
         }
 
-        // RFC 8484 §6 — tolerate parameters such as
-        // `application/dns-message; charset=utf-8` by matching only the
-        // media-type prefix.
         const ct = resp.headers.get('content-type') ?? '';
-        if (!ct.startsWith(DOH_MEDIA_TYPE)) {
+        if (!is_dns_message(ct)) {
             try { await resp.arrayBuffer(); } catch { /* ignore */ }
             throw new DoHUnexpectedContentTypeError(url, ct);
         }
@@ -243,6 +250,13 @@ export class DoHClient {
         if (is_truncated(msg)) throw new DoHTruncatedError(url);
         return msg;
     }
+}
+
+// is_dns_message reports whether content_type is that of RFC 8484 §6, in any
+// letter case (RFC 9110 §8.3.1) and with or without parameters, such as
+// `application/dns-message; charset=utf-8` (UF-046).
+function is_dns_message(content_type: string): boolean {
+    return content_type.split(';')[0].trim().toLowerCase() === DOH_MEDIA_TYPE;
 }
 
 // get_global_fetch returns the runtime's global fetch when available
