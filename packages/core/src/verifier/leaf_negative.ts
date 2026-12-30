@@ -11,7 +11,7 @@ import {
     Nsec3Candidate,
     OptOutSpan,
     nsec_candidates,
-    denies_below,
+    encloses_names,
     nsec_covers,
     nsec_denies_type,
     nsec_shows_empty_non_terminal,
@@ -63,7 +63,7 @@ export function prove_no_data_with_nsec(z: DNSSecZone, zone_name: string, qname:
 // matching *.<ce> without qtype).
 export function prove_no_data_with_nsec3(z: DNSSecZone, zone_name: string, qname: string, qtype: number,
                                          work: Work = new Work()): Denial | null {
-    const nsec3s = work.hashes.nsec3s_of(z);
+    const nsec3s = work.hashes.nsec3s_of(z, zone_name);
     for (const c of nsec3s.matching(qname)) {
         if (!nsec3_denies_type(c, zone_name, qname, qtype) || !work.sigs.verifies_in(z, zone_name, c.owner, TYPE_NSEC3)) continue;
         return { reason: `NSEC3 at ${c.owner} asserts qname exists without ${qtype_mnemonic(qtype)}` };
@@ -114,7 +114,7 @@ export function prove_nx_domain_with_nsec(z: DNSSecZone, zone_name: string, qnam
 // cover, and wildcard cover.
 export function prove_nx_domain_with_nsec3(z: DNSSecZone, zone_name: string, qname: string,
                                            work: Work = new Work()): Denial | null {
-    const nsec3s = work.hashes.nsec3s_of(z);
+    const nsec3s = work.hashes.nsec3s_of(z, zone_name);
     const proof = closest_encloser_proof_nsec3(z, zone_name, nsec3s, qname, work);
     if (!proof) return null;
 
@@ -153,14 +153,14 @@ function describe_ce_proof(p: Nsec3CEProof): string {
 // longest proper ancestor with a matching NSEC3) and an NSEC3 covering
 // the next closer name. Returns null when qname itself matches (not a
 // non-existence case), when the closest encloser is a delegation point or
-// a DNAME owner (denies_below), or when either half of the proof is
+// a DNAME owner (encloses_names), or when either half of the proof is
 // missing.
 export function closest_encloser_proof_nsec3(z: DNSSecZone, zone_name: string, nsec3s: Nsec3Set,
                                              qname: string, work: Work): Nsec3CEProof | null {
     for (const a of ancestors_of(qname)) {
         const match = nsec3s.matching(a).find(c => work.sigs.verifies_in(z, zone_name, c.owner, TYPE_NSEC3));
         if (!match) continue;
-        if (equal_canonical_names(a, qname) || !denies_below(match.nsec3, zone_name, a)) return null;
+        if (equal_canonical_names(a, qname) || !encloses_names(match.nsec3)) return null;
         const nc = next_closer_name(qname, a);
         if (nc === '') return null;
         const cover = covering_nsec3(z, zone_name, nsec3s, nc, work);

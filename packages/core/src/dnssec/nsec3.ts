@@ -9,12 +9,8 @@ import { parse_uint } from '../wire/uint';
 import { StringToRRType } from '../types/dns_type_table';
 import { ResourceRecord, ResourceRecordHandler } from '../zone/dns_zone';
 import { DNSZonePresentationFormatError } from '../dns_exception';
-import { DNSRR_NSEC, bitmap_proves_no_data } from './nsec';
+import { DNSRR_NSEC, bitmap_proves_no_data, bitmap_proves_no_ds } from './nsec';
 import { decode_hex, split_fields } from './presentation';
-
-const TYPE_NS    = StringToRRType('NS');
-const TYPE_DS    = StringToRRType('DS');
-const TYPE_SOA   = StringToRRType('SOA');
 
 // NSEC3 opt-out flag (RFC 5155 §3.1.2.1, bit 0 of the Flags field).
 const NSEC3_OPT_OUT_FLAG = 0x01;
@@ -88,19 +84,11 @@ export class DNSRR_NSEC3 extends ResourceRecordHandler {
         return bitmap_proves_no_data(this, qtype);
     }
 
-    // proves_no_ds mirrors [DNSRR_NSEC.proves_no_ds]: NS present, DS
-    // absent, SOA absent. The caller must separately confirm matching
+    // proves_no_ds mirrors [DNSRR_NSEC.proves_no_ds]: NS present; DS, SOA
+    // and CNAME absent. The caller must separately confirm matching
     // or covering denial for the child name.
     proves_no_ds(): boolean {
-        let has_ns = false;
-        let has_ds = false;
-        let has_soa = false;
-        for (const t of this.covered_types) {
-            if (t === TYPE_NS)  has_ns = true;
-            else if (t === TYPE_DS)  has_ds = true;
-            else if (t === TYPE_SOA) has_soa = true;
-        }
-        return has_ns && !has_ds && !has_soa;
+        return bitmap_proves_no_ds(this);
     }
 
     // Compute NSEC3 hash per RFC 5155 §5.

@@ -44,12 +44,13 @@ export class Nsec3Hashes {
         return this.out_of_hashes;
     }
 
-    // nsec3s_of returns the NSEC3s of z, an answer, that can take part in a
-    // proof (nsec3_candidates), or none once the hashes are exhausted.
-    nsec3s_of(z: DNSSecZone): Nsec3Set {
+    // nsec3s_of returns the NSEC3s of z, an answer of the zone named
+    // zone_name, that can take part in a proof (nsec3_candidates), or none
+    // once the hashes are exhausted.
+    nsec3s_of(z: DNSSecZone, zone_name: string): Nsec3Set {
         const seen = this.sets.get(z);
         if (seen !== undefined) return seen;
-        const set = new Nsec3Set(this.out_of_hashes ? [] : nsec3_candidates(z), this);
+        const set = new Nsec3Set(this.out_of_hashes ? [] : nsec3_candidates(z, zone_name), this);
         this.sets.set(z, set);
         return set;
     }

@@ -122,7 +122,7 @@ export function prove_qname_non_existence(z: DNSSecZone, zone_name: string, next
         return { reason: `NSEC at ${c.owner} covers next-closer ${next_closer}` };
     }
     // NSEC3.
-    const cover = covering_nsec3(z, zone_name, work.hashes.nsec3s_of(z), next_closer, work);
+    const cover = covering_nsec3(z, zone_name, work.hashes.nsec3s_of(z, zone_name), next_closer, work);
     if (!cover) return null;
     return {
         reason: `NSEC3 at ${cover.owner} covers hash of next-closer ${next_closer}`,

@@ -33,6 +33,12 @@ export function bitmap_proves_no_data(n: { covers_type(type: number): boolean },
     return !n.covers_type(TYPE_CNAME);
 }
 
+// bitmap_proves_no_ds is proves_no_ds for the type bitmap of n, an NSEC or
+// NSEC3.
+export function bitmap_proves_no_ds(n: { covers_type(type: number): boolean }): boolean {
+    return n.covers_type(TYPE_NS) && ![TYPE_DS, TYPE_SOA, TYPE_CNAME].some((t) => n.covers_type(t));
+}
+
 export class DNSRR_NSEC extends ResourceRecordHandler {
     readonly next_domain: string;
     readonly type_bitmap: Uint8Array;
@@ -152,16 +158,11 @@ export class DNSRR_NSEC extends ResourceRecordHandler {
     // the NS presence guards against accepting an NSEC at a name the
     // parent never delegated. Callers must separately confirm
     // matching or covering denial for the child name.
+    //
+    // A CNAME is never at a delegation, and with one the bitmap denies no
+    // type (RFC 6840 §4.3, RFC 5155 §8.6; dnsdata-go UF-072).
     proves_no_ds(): boolean {
-        let has_ns = false;
-        let has_ds = false;
-        let has_soa = false;
-        for (const t of this.covered_types) {
-            if (t === TYPE_NS)  has_ns = true;
-            else if (t === TYPE_DS)  has_ds = true;
-            else if (t === TYPE_SOA) has_soa = true;
-        }
-        return has_ns && !has_ds && !has_soa;
+        return bitmap_proves_no_ds(this);
     }
 
     // The next domain name keeps its case: RFC 6840 §5.1 takes NSEC off

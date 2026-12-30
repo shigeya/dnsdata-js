@@ -4,6 +4,7 @@
 import { DNSSecZone } from '../dnssec/dnssec_zone';
 import { DNSRR_NSEC, DNSRR_NSEC3, owner_hash_from_name } from '../dnssec/dnssec_rr';
 import { StringToRRType } from '../types/dns_type_table';
+import { canonical_labels } from '../wire/canonical_name';
 import { equal_canonical_names, label_count } from '../dnssec/dnssec_util';
 import { closest_encloser_proof_nsec3, is_strict_subdomain } from './leaf_negative';
 import { NSEC3_HASH_SHA1, type Nsec3Set } from './nsec3_hashes';
@@ -52,10 +53,32 @@ export function nsec_candidates(z: DNSSecZone): NsecCandidate[] {
     return out;
 }
 
-// nsec3_candidates pairs each NSEC3 handler in z with its owner name
-// and pre-decoded owner-hash bytes. Records whose owner cannot be
-// base32hex-decoded are silently skipped (they cannot participate in
-// proofs anyway), and so are those with an unknown hash algorithm or flag
+// The size of a SHA-1 hash, and that of the label it is written as in
+// base32hex (RFC 5155 §1.3).
+const NSEC3_HASH_OCTETS = 20;
+const NSEC3_HASH_LETTERS = 32;
+
+// nsec3_owner_hash returns the hash that the first label of owner is, the
+// owner of an NSEC3 of the zone named zone_name: one label, of a whole hash,
+// below the apex (RFC 5155 §3, §8.3). It is null for any other name. Without
+// zone_name only the label is looked at.
+function nsec3_owner_hash(owner: string, zone_name: string | undefined): Uint8Array | null {
+    const labels = canonical_labels(owner);
+    if (labels.length === 0 || labels[0].length !== NSEC3_HASH_LETTERS) return null;
+    if (zone_name !== undefined && labels.slice(1).join('.') !== canonical_labels(zone_name).join('.')) return null;
+    try {
+        const hash = owner_hash_from_name(owner);
+        return hash.length === NSEC3_HASH_OCTETS ? hash : null;
+    } catch {
+        return null; // not base32hex
+    }
+}
+
+// nsec3_candidates pairs each NSEC3 handler in z, an answer of the zone named
+// zone_name, with its owner name and pre-decoded owner-hash bytes. Records
+// whose owner is not that of an NSEC3 of the zone, or whose next hash is not
+// a whole one, are silently skipped (they cannot participate in proofs,
+// dnsdata-go UF-072), and so are those with an unknown hash algorithm or flag
 // (RFC 5155 §8.1, §8.2) or more iterations than MAX_NSEC3_ITERATIONS.
 export interface Nsec3Candidate {
     owner:     string;
@@ -63,17 +86,16 @@ export interface Nsec3Candidate {
     nsec3:     DNSRR_NSEC3;
 }
 
-export function nsec3_candidates(z: DNSSecZone): Nsec3Candidate[] {
+export function nsec3_candidates(z: DNSSecZone, zone_name?: string): Nsec3Candidate[] {
     const out: Nsec3Candidate[] = [];
     for (const rr of z.all_records()) {
         if (rr.type !== TYPE_NSEC3) continue;
         const h = z.handler(rr);
         if (!(h instanceof DNSRR_NSEC3) || h.hash_algorithm !== NSEC3_HASH_SHA1) continue;
         if (h.flags > MAX_NSEC3_FLAGS || h.iterations > MAX_NSEC3_ITERATIONS) continue;
-        let hash: Uint8Array;
-        try { hash = owner_hash_from_name(rr.label); }
-        catch { continue; }
-        out.push({ owner: rr.label, ownerHash: hash, nsec3: h });
+        const ownerHash = nsec3_owner_hash(rr.label, zone_name);
+        if (ownerHash === null || h.next_hashed_owner.length !== NSEC3_HASH_OCTETS) continue;
+        out.push({ owner: rr.label, ownerHash, nsec3: h });
     }
     return out;
 }
@@ -132,6 +154,14 @@ function is_delegation(n: TypeBitmap, zone_name: string, owner: string): boolean
 // DNAME, which redirects them (RFC 6840 §4.1, RFC 5155 §8.3).
 export function denies_below(n: TypeBitmap, zone_name: string, owner: string): boolean {
     return !n.covers_type(TYPE_DNAME) && !is_delegation(n, zone_name, owner);
+}
+
+// encloses_names reports whether n, an NSEC3 matching a name, can be the one
+// of a closest encloser: neither with DNAME, nor with NS and without SOA
+// (RFC 5155 §8.3). Unlike denies_below that holds at the apex as well, where
+// the SOA has to be.
+export function encloses_names(n: TypeBitmap): boolean {
+    return !n.covers_type(TYPE_DNAME) && (!n.covers_type(TYPE_NS) || n.covers_type(TYPE_SOA));
 }
 
 // denies_type_at reports whether n can deny qtype at owner. At a zone cut
@@ -224,7 +254,7 @@ export function prove_no_ds_with_nsec(parent: DNSSecZone, parentName: string, ch
 // Matching denial is tried first so the cheap case wins.
 export function prove_no_ds_with_nsec3(parent: DNSSecZone, parentName: string, childName: string,
                                        work: Work = new Work()): string | null {
-    const nsec3s = work.hashes.nsec3s_of(parent);
+    const nsec3s = work.hashes.nsec3s_of(parent, parentName);
     return nsec3_matching_no_ds(parent, parentName, nsec3s, childName, work)
         ?? nsec3_opt_out_no_ds(parent, parentName, nsec3s, childName, work);
 }
@@ -275,7 +305,7 @@ export function no_ds_proof(parent: DNSSecZone, parentName: string, childName: s
                             work: Work = new Work()): NoDSProof | null {
     const nsec = prove_no_ds_with_nsec(parent, parentName, childName, work);
     if (nsec) return { code: ReasonCode.NoDS, reason: nsec };
-    const nsec3s = work.hashes.nsec3s_of(parent);
+    const nsec3s = work.hashes.nsec3s_of(parent, parentName);
     const proven = nsec3_matching_no_ds(parent, parentName, nsec3s, childName, work);
     if (proven) return { code: ReasonCode.NoDS, reason: proven };
     const optOut = nsec3_opt_out_no_ds(parent, parentName, nsec3s, childName, work);
