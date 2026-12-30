@@ -152,20 +152,20 @@ function describe_ce_proof(p: Nsec3CEProof): string {
 // closest_encloser_proof_nsec3 finds the closest encloser of qname (the
 // longest proper ancestor with a matching NSEC3) and an NSEC3 covering
 // the next closer name. Returns null when qname itself matches (not a
-// non-existence case), when the closest encloser is a delegation point or
-// a DNAME owner (encloses_names), or when either half of the proof is
+// non-existence case), when any NSEC3 of the closest encloser says that it is
+// a delegation point or a DNAME owner (encloses_names), or when either half of the proof is
 // missing.
 export function closest_encloser_proof_nsec3(z: DNSSecZone, zone_name: string, nsec3s: Nsec3Set,
                                              qname: string, work: Work): Nsec3CEProof | null {
     for (const a of ancestors_of(qname)) {
-        const match = nsec3s.matching(a).find(c => work.sigs.verifies_in(z, zone_name, c.owner, TYPE_NSEC3));
-        if (!match) continue;
-        if (equal_canonical_names(a, qname) || !encloses_names(match.nsec3)) return null;
+        const matches = nsec3s.matching(a).filter(c => work.sigs.verifies_in(z, zone_name, c.owner, TYPE_NSEC3));
+        if (matches.length === 0) continue;
+        if (equal_canonical_names(a, qname) || !matches.every((c) => encloses_names(c.nsec3))) return null;
         const nc = next_closer_name(qname, a);
         if (nc === '') return null;
         const cover = covering_nsec3(z, zone_name, nsec3s, nc, work);
         if (!cover) return null;
-        return { ce: a, ceOwner: match.owner, nc, ncOwner: cover.owner, span: opt_out_span(cover, nc) };
+        return { ce: a, ceOwner: matches[0].owner, nc, ncOwner: cover.owner, span: opt_out_span(cover, nc) };
     }
     return null;
 }

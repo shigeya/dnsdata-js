@@ -4,12 +4,15 @@
 import { DNSSecZone } from '../dnssec/dnssec_zone';
 import { DNSRR_NSEC, DNSRR_NSEC3, owner_hash_from_name } from '../dnssec/dnssec_rr';
 import { StringToRRType } from '../types/dns_type_table';
-import { canonical_labels } from '../wire/canonical_name';
+import { canonical_labels, canonical_name } from '../wire/canonical_name';
+import { compare_uint8arrays } from '../wire/dns_wire_util';
+import type { ResourceRecord } from '../zone/dns_zone';
 import { equal_canonical_names, label_count } from '../dnssec/dnssec_util';
 import { closest_encloser_proof_nsec3, is_strict_subdomain } from './leaf_negative';
 import { NSEC3_HASH_SHA1, type Nsec3Set } from './nsec3_hashes';
 import { ReasonCode } from './reason';
 import { HopOutcome } from './result';
+import { signed_rdata } from './signed';
 import { Verdict } from './verdict';
 import { Work } from './work';
 
@@ -34,8 +37,30 @@ const MAX_NSEC3_ITERATIONS = 50;
 const FIRST_META_TYPE = 128;
 const LAST_META_TYPE = 255;
 
+const compare_text = (a: string, b: string): number => (a < b ? -1 : Number(a > b));
+
+// denial_records returns the records of rrtype in z, by owner name and
+// RDATA. Which of several records a proof takes, where a zone has signed ones
+// that contradict each other, must not depend on the order they came in
+// (dnsdata-go UF-073).
+function denial_records(z: DNSSecZone, rrtype: number): ResourceRecord[] {
+    return z.all_records()
+        .filter((rr) => rr.type === rrtype)
+        .flatMap((rr) => {
+            try {
+                return [{ rr, owner: canonical_name(rr.label), rdata: signed_rdata(z, rr) }];
+            } catch {
+                return []; // no signature over it verifies
+            }
+        })
+        .sort((a, b) => compare_text(a.owner, b.owner) || compare_uint8arrays(a.rdata, b.rdata)
+            || compare_text(a.rr.label, b.rr.label))
+        .map(({ rr }) => rr);
+}
+
 // nsec_candidates pairs each NSEC handler in z with its owner name so
-// canonical comparisons stay as plain string ops.
+// canonical comparisons stay as plain string ops, in the order of
+// denial_records.
 export interface NsecCandidate {
     owner: string;
     nsec:  DNSRR_NSEC;
@@ -43,8 +68,7 @@ export interface NsecCandidate {
 
 export function nsec_candidates(z: DNSSecZone): NsecCandidate[] {
     const out: NsecCandidate[] = [];
-    for (const rr of z.all_records()) {
-        if (rr.type !== TYPE_NSEC) continue;
+    for (const rr of denial_records(z, TYPE_NSEC)) {
         const h = z.handler(rr);
         if (h instanceof DNSRR_NSEC) {
             out.push({ owner: rr.label, nsec: h });
@@ -75,8 +99,8 @@ function nsec3_owner_hash(owner: string, zone_name: string | undefined): Uint8Ar
 }
 
 // nsec3_candidates pairs each NSEC3 handler in z, an answer of the zone named
-// zone_name, with its owner name and pre-decoded owner-hash bytes. Records
-// whose owner is not that of an NSEC3 of the zone, or whose next hash is not
+// zone_name, with its owner name and pre-decoded owner-hash bytes, in the
+// order of denial_records. Records whose owner is not that of an NSEC3 of the zone, or whose next hash is not
 // a whole one, are silently skipped (they cannot participate in proofs,
 // dnsdata-go UF-072), and so are those with an unknown hash algorithm or flag
 // (RFC 5155 §8.1, §8.2) or more iterations than MAX_NSEC3_ITERATIONS.
@@ -88,8 +112,7 @@ export interface Nsec3Candidate {
 
 export function nsec3_candidates(z: DNSSecZone, zone_name?: string): Nsec3Candidate[] {
     const out: Nsec3Candidate[] = [];
-    for (const rr of z.all_records()) {
-        if (rr.type !== TYPE_NSEC3) continue;
+    for (const rr of denial_records(z, TYPE_NSEC3)) {
         const h = z.handler(rr);
         if (!(h instanceof DNSRR_NSEC3) || h.hash_algorithm !== NSEC3_HASH_SHA1) continue;
         if (h.flags > MAX_NSEC3_FLAGS || h.iterations > MAX_NSEC3_ITERATIONS) continue;
