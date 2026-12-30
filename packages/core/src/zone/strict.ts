@@ -5,6 +5,8 @@
 // imports (the caller builds each record) so that dns_zone.ts can depend
 // on it without an import cycle.
 
+import { split_fields } from '../dnssec/presentation';
+import { ascii_upper } from '../wire/canonical_name';
 import { domain_name2wire } from '../wire/dns_wire';
 import { is_fully_qualified, split_labels } from '../wire/escape';
 import { WireBuilder } from '../wire/dns_wire_util';
@@ -15,6 +17,7 @@ import {
     DNSZonePresentationFormatError,
     DNSZoneRDataFormatError,
 } from '../dns_exception';
+import { GENERIC_RDATA_MARKER } from './generic';
 
 const CLASS_IN = 1;
 // A logical line may start with at most TTL and class, in either order.
@@ -33,6 +36,7 @@ export interface StrictRecordParts {
 // WireEncodable is the part of ResourceRecord the encode check needs.
 export interface WireEncodable {
     readonly type: number;
+    readonly value: string;
     get_wire_body(builder: WireBuilder): void;
 }
 
@@ -152,7 +156,7 @@ class StrictState {
 
     private directive(text: string): void {
         const fields = text.split(/\s+/);
-        switch (fields[0].toUpperCase()) {
+        switch (ascii_upper(fields[0])) {
         case '$ORIGIN':
             if (fields.length !== 2 || !is_fully_qualified(fields[1])) { // UF-014
                 throw new DNSZonePresentationFormatError('$ORIGIN needs one absolute name');
@@ -301,8 +305,25 @@ function collapse_blanks(s: string): string {
     return out;
 }
 
+// TYPE_LIST_START is, for each type whose RDATA ends in a list of type
+// mnemonics, the number of fields in front of the list.
+const TYPE_LIST_START: ReadonlyMap<number, number> = new Map([
+    [47, 1], // NSEC
+    [50, 5], // NSEC3
+    [62, 2], // CSYNC
+]);
+
+// no_encoder_error is the error for a record whose type has no encoder and
+// whose RDATA is known only as text.
+export function no_encoder_error(type: number): DNSZoneRDataFormatError {
+    return new DNSZoneRDataFormatError(
+        `no encoder for type ${RRTypeName(type)} (register handlers or use the \\# form)`);
+}
+
 // check_encodes encodes rr once; an error or an empty encoding (no
-// encoder for the type) rejects the record.
+// encoder for the type) rejects the record. So does a mnemonic in a list of
+// types that is not known: the handlers leave it out, and the record would
+// say that the type does not exist (UF-061).
 function check_encodes(rr: WireEncodable): void {
     const builder = new WireBuilder();
     try {
@@ -311,9 +332,17 @@ function check_encodes(rr: WireEncodable): void {
         if (e instanceof DNSZonePresentationFormatError || e instanceof DNSZoneRDataFormatError) throw e;
         throw new DNSZoneRDataFormatError(error_message(e));
     }
-    if (builder.length === 0) {
-        throw new DNSZoneRDataFormatError(
-            `no encoder for type ${RRTypeName(rr.type)} (register handlers or use the \\# form)`);
+    if (builder.length === 0) throw no_encoder_error(rr.type);
+
+    const start = TYPE_LIST_START.get(rr.type);
+    const fields = split_fields(rr.value);
+    if (start === undefined || fields[0] === GENERIC_RDATA_MARKER) return;
+    for (const name of fields.slice(start)) {
+        try {
+            StringToRRType(name);
+        } catch (e) {
+            throw new DNSZoneRDataFormatError(`type list: ${error_message(e)}`);
+        }
     }
 }
 

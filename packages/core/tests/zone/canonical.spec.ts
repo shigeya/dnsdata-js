@@ -93,6 +93,21 @@ b.example. A 192.0.2.1
         expect(() => z.records_canonical()).toThrow(DNSZoneRDataFormatError);
     });
 
+    // UF-059: RDATA known only as text, of a type without an encoder, encodes
+    // to nothing. Two such records were taken for one.
+    it('reports a record of a type without an encoder', () => {
+        const z = new Zone();
+        z.read_string('x.example. 60 IN OPT one\nx.example. 60 IN OPT two\n');
+        expect(z.all_records()).toHaveLength(2);
+        expect(() => z.records_canonical()).toThrow(DNSZoneRDataFormatError);
+        expect(() => z.print_canonical()).toThrow(/no encoder for type OPT/);
+
+        const octets = new Zone();
+        octets.add_rr_from_parts('x.example.', 60, 'IN', 'TYPE65400', '\\# 1 01');
+        octets.add_rr_from_parts('x.example.', 60, 'IN', 'TYPE65400', '\\# 0');
+        expect(octets.records_canonical()).toHaveLength(2);
+    });
+
     it('returns nothing for an empty zone', () => {
         expect(new Zone().records_canonical()).toEqual([]);
     });

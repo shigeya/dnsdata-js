@@ -306,7 +306,10 @@ describe('rdata_to_string TLSA / SMIMEA / SVCB / HTTPS', () => {
         ['AliasMode', TYPE_HTTPS, '000003666f6f00', '0 foo.'],
         ['all keys', TYPE_SVCB, ALL_KEYS,
             '1 . mandatory=alpn,port alpn=h2,h3 no-default-alpn port=8443 ' +
-            'ipv4hint=192.0.2.1,192.0.2.2 ech=AQID ipv6hint=2001:db8::1 key65000=abcd key65001'],
+            'ipv4hint=192.0.2.1,192.0.2.2 ech=AQID ipv6hint=2001:db8::1 key65000="\\171\\205" key65001'],
+        ['key667 of text', TYPE_SVCB, '000100029b000968656c6c6fd2716f6f', '1 . key667="hello\\210qoo"'],
+        ['key667 of octets that need an escape', TYPE_SVCB, '000100029b000720225c3b2c007f',
+            '1 . key667="\\032\\"\\\\;,\\000\\127"'],
         // Values the parser would not read back to the same octets.
         ['unsorted keys', TYPE_SVCB, '0001000003000201bb00010003026832',
             '\\# 16 0001000003000201bb00010003026832'],

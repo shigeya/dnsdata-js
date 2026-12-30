@@ -71,6 +71,7 @@ describe('DNSRR_CERT (RFC 4398)', () => {
 
     it('should reject invalid format', () => {
         expect(() => new DNSRR_CERT(null, '1 2')).toThrow();
+        expect(() => new DNSRR_CERT(null, 'toString 1 8 AAAA')).toThrow(); // no type of that name
     });
 });
 

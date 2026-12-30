@@ -16,20 +16,26 @@ import { ascii_lower } from '../../wire/canonical_name';
 import { IPV4_LENGTH, IPV6_LENGTH, is_ipv4_mapped } from '../../wire/ip_format';
 import { parse_ipv4, parse_ipv6 } from '../../wire/ip_parse';
 import { parse_uint } from '../../wire/uint';
-import { parse_base64, parse_hex } from '../octets';
+import { decode_base64 } from '../../dnssec/presentation';
+import { parse_txt_value, split_quoted_fields } from '../character_string';
 import { ResourceRecord, ResourceRecordHandler } from '../dns_zone';
 import { DNSZonePresentationFormatError, DNSZoneRDataFormatError } from '../../dns_exception';
 
 // RFC 9460 §14.3.2: Initial SvcParamKey registry
-const SVCPARAM_KEY_MAP: Record<string, number> = {
-    'mandatory': 0,
-    'alpn': 1,
-    'no-default-alpn': 2,
-    'port': 3,
-    'ipv4hint': 4,
-    'ech': 5,
-    'ipv6hint': 6,
-};
+const SVCPARAM_KEYS: ReadonlyMap<string, number> = new Map([
+    ['mandatory', 0],
+    ['alpn', 1],
+    ['no-default-alpn', 2],
+    ['port', 3],
+    ['ipv4hint', 4],
+    ['ech', 5],
+    ['ipv6hint', 6],
+]);
+
+// The most octets of an ALPN identifier (RFC 7301 §3.1).
+const MAX_ALPN_LENGTH = 255;
+const COMMA = 0x2c;
+const BACKSLASH = 0x5c;
 
 // RFC 9460 §2.1: SvcParam representation
 export interface SvcParam {
@@ -47,35 +53,53 @@ export interface SvcbFields {
 // RFC 9460 §2.2: Parse a SvcParamKey from presentation format
 function parseSvcParamKey(keyStr: string): number {
     const lower = ascii_lower(keyStr);
-    if (lower in SVCPARAM_KEY_MAP) {
-        return SVCPARAM_KEY_MAP[lower];
-    }
+    const known = SVCPARAM_KEYS.get(lower);
+    if (known !== undefined) return known;
     // RFC 9460 §2.1: Unknown keys use "keyNNNNN" format
     const m = lower.match(/^key(\d+)$/);
     if (m) return parse_uint(m[1], 16, 'SvcParamKey');
     throw new DNSZonePresentationFormatError(`SVCB: unknown SvcParamKey: ${keyStr}`);
 }
 
-// RFC 9460 §7.1.1: alpn wire format: repeated (length(1) + alpn-id(variable))
-function encodeAlpn(value: string): Uint8Array {
-    // Presentation: comma-separated list of ALPNs, e.g. "h2,h3"
-    const alpns = value.split(',');
-    const parts: Uint8Array[] = [];
-    for (const alpn of alpns) {
-        const encoded = Buffer.from(alpn, 'utf-8');
-        const buf = new Uint8Array(1 + encoded.length);
-        buf[0] = encoded.length;
-        buf.set(encoded, 1);
-        parts.push(buf);
+// The text of octets, for the values that are a list of names, numbers or
+// addresses.
+function text_of(octets: Uint8Array): string {
+    return Buffer.from(octets).toString('utf8');
+}
+
+// Comma-separated ALPN identifiers, with a comma or a backslash in one written
+// `\,` or `\\` (RFC 9460 Appendix A.1). alpn wire format (§7.1.1): repeated
+// (length(1) + alpn-id(variable)).
+function encodeAlpn(value: Uint8Array): Uint8Array {
+    const out: number[] = [];
+    let id: number[] = [];
+    for (let i = 0; i <= value.length; i++) {
+        if (i === value.length || value[i] === COMMA) {
+            if (id.length === 0 || id.length > MAX_ALPN_LENGTH) {
+                throw new DNSZonePresentationFormatError(
+                    `SVCB: alpn "${text_of(value)}" is not a list of ids of 1 to ${MAX_ALPN_LENGTH} octets`);
+            }
+            out.push(id.length, ...id);
+            id = [];
+            continue;
+        }
+        if (value[i] === BACKSLASH) {
+            i++;
+            if (value[i] !== COMMA && value[i] !== BACKSLASH) {
+                throw new DNSZonePresentationFormatError(
+                    `SVCB: alpn "${text_of(value)}": a backslash is not before a comma or a backslash`);
+            }
+        }
+        id.push(value[i]);
     }
-    const total = parts.reduce((s, p) => s + p.length, 0);
-    const result = new Uint8Array(total);
-    let offset = 0;
-    for (const p of parts) {
-        result.set(p, offset);
-        offset += p.length;
-    }
-    return result;
+    return Uint8Array.from(out);
+}
+
+// RFC 9460 §7.5: the ECH value is base64 in presentation form.
+function encodeEch(value: string): Uint8Array {
+    const octets = decode_base64(value);
+    if (octets === null) throw new DNSZonePresentationFormatError(`SVCB ech: "${value}" is not base64`);
+    return octets;
 }
 
 // RFC 9460 §7.2: port wire format: uint16 in network byte order
@@ -128,20 +152,34 @@ function encodeMandatory(value: string): Uint8Array {
     return result;
 }
 
-// RFC 9460 §2.1: Encode a SvcParam value based on its key
-function encodeSvcParamValue(key: number, value: string): Uint8Array {
+// RFC 9460 §2.1: Encode a SvcParam value, the octets of its character-string,
+// based on its key
+function encodeSvcParamValue(key: number, value: Uint8Array): Uint8Array {
     switch (key) {
-    case 0: return encodeMandatory(value);  // mandatory
-    case 1: return encodeAlpn(value);       // alpn
-    case 2: return new Uint8Array(0);       // no-default-alpn (no value)
-    case 3: return encodePort(value);       // port
-    case 4: return encodeIpv4Hint(value);   // ipv4hint
-    case 5: return parse_base64(value, 'SVCB ech');
-    case 6: return encodeIpv6Hint(value);   // ipv6hint
-    default:
-        // RFC 9460 §2.1: Unknown keys with "keyNNNNN" use the value as-is (hex or escaped)
-        return parse_hex(value, `SVCB key${key}`);
+    case 0: return encodeMandatory(text_of(value)); // mandatory
+    case 1: return encodeAlpn(value);               // alpn
+    case 2: return new Uint8Array(0);               // no-default-alpn (no value)
+    case 3: return encodePort(text_of(value));      // port
+    case 4: return encodeIpv4Hint(text_of(value));  // ipv4hint
+    case 5: return encodeEch(text_of(value));       // ech
+    case 6: return encodeIpv6Hint(text_of(value));  // ipv6hint
+    default: return value; // written as keyNNNNN: the octets are the wire format
     }
+}
+
+// parseSvcParamValue reads the text after `key=`, one character-string
+// (RFC 9460 §2.1), quoted or bare and with the escapes of TXT.
+function parseSvcParamValue(text: string): Uint8Array {
+    let strings: Uint8Array[];
+    try {
+        strings = parse_txt_value(text);
+    } catch (e) {
+        throw new DNSZonePresentationFormatError(`SVCB: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    if (strings.length > 1) {
+        throw new DNSZonePresentationFormatError(`SVCB: "${text}" is not one character-string`);
+    }
+    return strings[0] ?? new Uint8Array(0);
 }
 
 // Parse SvcParams from presentation format tokens
@@ -150,22 +188,10 @@ function parseSvcParams(tokens: string[]): SvcParam[] {
     const params: SvcParam[] = [];
     for (const token of tokens) {
         const eqIdx = token.indexOf('=');
-        let keyStr: string;
-        let valueStr: string;
-        if (eqIdx === -1) {
-            keyStr = token;
-            valueStr = '';
-        } else {
-            keyStr = token.substring(0, eqIdx);
-            valueStr = token.substring(eqIdx + 1);
-            // Remove surrounding quotes if present
-            if (valueStr.startsWith('"') && valueStr.endsWith('"')) {
-                valueStr = valueStr.substring(1, valueStr.length - 1);
-            }
-        }
+        const keyStr = eqIdx < 0 ? token : token.substring(0, eqIdx);
+        const text = eqIdx < 0 ? '' : token.substring(eqIdx + 1);
         const key = parseSvcParamKey(keyStr);
-        const value = encodeSvcParamValue(key, valueStr);
-        params.push({ key, value });
+        params.push({ key, value: encodeSvcParamValue(key, parseSvcParamValue(text)) });
     }
     // RFC 9460 §2.2: SvcParams MUST be in strictly increasing key order
     params.sort((a, b) => a.key - b.key);
@@ -193,8 +219,8 @@ export class DNSRR_SVCB extends ResourceRecordHandler {
             return;
         }
         // Parse: "{priority} {target} [key=value ...]"
-        const tokens = value.trim().split(/\s+/);
-        if (tokens.length < 2) {
+        const tokens = split_quoted_fields(value);
+        if (tokens === null || tokens.length < 2) {
             throw new DNSZonePresentationFormatError("SVCB/HTTPS: Presentation format error: " + value);
         }
 

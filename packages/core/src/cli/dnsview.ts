@@ -38,6 +38,7 @@ import { DoHClient } from '../resolver/doh';
 import { DoTClient, normalize_dot_addr } from '../resolver/dot';
 import { CutDiscovery, Resolver, Result, Verifier } from '../verifier';
 import { error_message } from '../verifier/verifier';
+import { ascii_upper } from '../wire/canonical_name';
 
 export const DEFAULT_TIMEOUT_MS = 10_000;
 
@@ -227,7 +228,7 @@ function build_config(values: Record<string, string>, cd: boolean, names: readon
     const qtypes: number[] = [];
     for (const s of values.type.split(',')) {
         try {
-            qtypes.push(StringToRRType(s.trim().toUpperCase()));
+            qtypes.push(StringToRRType(ascii_upper(s.trim())));
         } catch (err) {
             return fail(`-type "${s}": ${error_message(err)}`);
         }

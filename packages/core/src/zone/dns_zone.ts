@@ -10,15 +10,18 @@ import { parse_ipv4, parse_ipv6 } from '../wire/ip_parse';
 import { check_uint, read_uint, type UintBits } from '../wire/uint';
 import { rdata_to_string, format_generic_rdata } from '../wire/rdata_decoder';
 import { StringToRRType, StringToRRClass, RRTypeName, RRClassName } from '../types/dns_type_table';
-import { DNSWireError, DNSZoneException, DNSZoneRDataFormatError, UnknownRRTypeError } from '../dns_exception';
+import {
+    DNSWireError, DNSZoneException, DNSZonePresentationFormatError, DNSZoneRDataFormatError, UnknownRRTypeError,
+} from '../dns_exception';
 import {
     GENERIC_RDATA_MARKER,
     MAX_RDATA_LENGTH,
     parse_generic_rdata,
     split_character_strings,
 } from './generic';
-import { parse_zone_strict } from './strict';
+import { no_encoder_error, parse_zone_strict } from './strict';
 import { sort_canonical } from './canonical';
+import { parse_txt_value } from './character_string';
 import { Registry, default_registry, type HandlerFactory } from './registry';
 
 // Type aliases
@@ -124,57 +127,14 @@ function rdata_uint(text: string, bits: UintBits, what: string): number {
     return n;
 }
 
-function is_txt_space(ch: string): boolean {
-    return ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r';
-}
-
-// Returns the UTF-8 octets of the character at value[i] and its length
-// in UTF-16 code units.
-function char_octets(value: string, i: number): [Uint8Array, number] {
-    const ch = String.fromCodePoint(value.codePointAt(i) ?? 0);
-    return [Buffer.from(ch, 'utf8'), ch.length];
-}
-
-// Decodes the escape after a backslash at value[i]: three decimal digits
-// are one octet (\DDD), anything else is taken literally. Returns the
-// octets and the number of code units consumed.
-function parse_txt_escape(value: string, i: number): [Uint8Array, number] {
-    const ddd = value.substring(i, i + 3);
-    if (/^\d{3}$/.test(ddd)) {
-        const v = parseInt(ddd, 10);
-        if (v > 255) throw new DNSZoneRDataFormatError(`\\${ddd} is not an octet`);
-        return [Uint8Array.of(v), 3];
+// as_rdata_error returns e, thrown while a record was encoded, as the error of
+// malformed RDATA when it is about the text of the value or a name in it
+// (UF-063). Any other error is returned as it is.
+function as_rdata_error(e: unknown): unknown {
+    if (e instanceof DNSZonePresentationFormatError || e instanceof DNSWireError) {
+        return new DNSZoneRDataFormatError(e.message);
     }
-    return char_octets(value, i);
-}
-
-// Tokenises a TXT presentation value into character-strings as octets:
-// quoted strings and bare whitespace-delimited tokens, both with
-// RFC 1035 §5.1 escapes (\DDD is one octet, \X is X). Matches
-// dnsdata-go parseTXTValue. Throws DNSZoneRDataFormatError for a \DDD
-// above 255.
-function parse_txt_value(value: string): Uint8Array[] {
-    const result: Uint8Array[] = [];
-    let i = 0;
-    while (i < value.length) {
-        while (i < value.length && is_txt_space(value[i])) i++;
-        if (i >= value.length) break;
-        const quoted = value[i] === '"';
-        if (quoted) i++;
-        const octets: number[] = [];
-        while (i < value.length) {
-            const ch = value[i];
-            if (quoted ? ch === '"' : is_txt_space(ch)) break;
-            const [bytes, width] = ch === '\\' && i + 1 < value.length
-                ? parse_txt_escape(value, i + 1)
-                : char_octets(value, i);
-            octets.push(...bytes);
-            i += ch === '\\' && i + 1 < value.length ? 1 + width : width;
-        }
-        if (quoted && i < value.length) i++; // closing quote
-        result.push(Uint8Array.from(octets));
-    }
-    return result;
+    return e;
 }
 
 // Resource Record
@@ -311,6 +271,9 @@ export class ResourceRecord {
     // which an RRSIG covers, is made where a signature is made or checked
     // (DNSSecZone.create_digest_target).
     //
+    // Any other malformed value throws DNSZoneRDataFormatError, whichever
+    // encoder finds it, as in dnsdata-go (UF-063).
+    //
     // The handler comes from registry (default: default_registry()).
     get_wire_body(builder: WireBuilder, registry: Registry = default_registry()): void {
         const raw = this.generic_rdata();
@@ -319,7 +282,15 @@ export class ResourceRecord {
             builder.append_bytes(raw);
             return;
         }
+        try {
+            this._encode_value(builder, registry);
+        } catch (e) {
+            throw as_rdata_error(e);
+        }
+    }
 
+    // Writes the RDATA of a value that is not in the generic form.
+    private _encode_value(builder: WireBuilder, registry: Registry): void {
         const h = this.get_handler(registry);
         if (h !== null) {
             h.get_wire_body(builder);
@@ -492,11 +463,13 @@ export function new_resource_record_with_rdata(label: string, ttl: number, rrcla
 }
 
 // canonical_rdata returns the RDATA octets of rr (without RDLENGTH), as
-// records_canonical sorts them.
+// records_canonical sorts them. A record that get_wire_body writes nothing
+// for, having no encoder, is an error (UF-059).
 function canonical_rdata(rr: ResourceRecord): Uint8Array {
     const builder = new WireBuilder();
     try {
         rr.get_wire_body(builder);
+        if (builder.length === 0) throw no_encoder_error(rr.type);
     } catch (e) {
         const reason = e instanceof Error ? e.message : String(e);
         throw new DNSZoneRDataFormatError(`${rr.to_string()}: ${reason}`);
@@ -727,8 +700,11 @@ export class Zone {
     // class and RDATA octets) appear once. The order does not depend on
     // insertion order, so the output can be fixed in test vectors.
     //
-    // Throws DNSZoneRDataFormatError if any record fails to encode; its
-    // RDATA order would otherwise be undefined.
+    // Throws DNSZoneRDataFormatError if any record fails to encode, a
+    // record of a type without an encoder whose RDATA is known only as text
+    // included: its RDATA order would otherwise be undefined. Register the
+    // handler of the type (registerAllHandlers) or write the RDATA in the
+    // `\#` form.
     records_canonical(): ResourceRecord[] {
         const entries = this.all_records().map((rr) => ({
             label: rr.label, type: rr.type, rrclass: rr.rrclass, rdata: canonical_rdata(rr), rr,

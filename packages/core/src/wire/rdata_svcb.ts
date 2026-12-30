@@ -38,6 +38,12 @@ const SVC_PARAM_HEADER_LENGTH = 4;  // SvcParamKey(2) + SvcParamValueLength(2)
 const SVC_MANDATORY_KEY_LENGTH = 2;
 const SVC_PORT_LENGTH = 2;
 
+const SPACE = 0x20;
+const DOUBLE_QUOTE = 0x22;
+const COMMA = 0x2c;
+const BACKSLASH = 0x5c;
+const DELETE = 0x7f;
+
 // svcb_presentation writes SVCB / HTTPS (RFC 9460 §2.1) as `priority
 // target key=value ...`. Null for RDATA that form would not reproduce
 // octet for octet: malformed, keys out of order, a target the parser
@@ -106,8 +112,20 @@ function svc_param_value(key: number, v: Uint8Array): string | null {
         case SVC_KEY_IPV4HINT:  return svc_addr_value(v, IPV4_LENGTH);
         case SVC_KEY_ECH:       return Buffer.from(v).toString('base64');
         case SVC_KEY_IPV6HINT:  return svc_addr_value(v, IPV6_LENGTH);
-        default:                return Buffer.from(v).toString('hex');
+        default:                return svc_char_string(v);
     }
+}
+
+// svc_char_string writes the value of a key without a format of its own as a
+// quoted character-string (RFC 9460 §2.1). An octet that is not printable
+// ASCII, a space too, is \DDD.
+function svc_char_string(v: Uint8Array): string {
+    const chars = Array.from(v, (c) => {
+        if (c === DOUBLE_QUOTE || c === BACKSLASH) return `\\${String.fromCharCode(c)}`;
+        if (c <= SPACE || c >= DELETE) return `\\${String(c).padStart(3, '0')}`;
+        return String.fromCharCode(c);
+    });
+    return `"${chars.join('')}"`;
 }
 
 // Comma-separated key names (RFC 9460 §8). The parser sorts them, so
@@ -125,9 +143,8 @@ function svc_mandatory_value(v: Uint8Array): string | null {
     return names.join(',');
 }
 
-// Comma-separated ALPN ids (RFC 9460 §7.1.1). The parser reads no
-// escapes, so every id must be non-empty printable ASCII without `,`,
-// `"` or `\`.
+// Comma-separated ALPN ids (RFC 9460 §7.1.1), written without escapes: every
+// id must be non-empty printable ASCII without `,`, `"` or `\`.
 function svc_alpn_value(v: Uint8Array): string | null {
     const ids: string[] = [];
     let pos = 0;
@@ -144,7 +161,7 @@ function svc_alpn_value(v: Uint8Array): string | null {
 }
 
 function is_plain_alpn_octet(c: number): boolean {
-    return c > 0x20 && c < 0x7f && c !== 0x2c && c !== 0x22 && c !== 0x5c;
+    return c > SPACE && c < DELETE && c !== COMMA && c !== DOUBLE_QUOTE && c !== BACKSLASH;
 }
 
 // Comma-separated addresses of size octets each (RFC 9460 §7.4). The

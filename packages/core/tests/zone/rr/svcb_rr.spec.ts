@@ -46,7 +46,8 @@ describe('DNSRR_SVCB', () => {
     it.each(['KEY65400=abcd', 'IPv4Hint=192.0.2.1'])('reads the key of %s', (param) => {
         expect(new DNSRR_SVCB(null, `1 . ${param}`).params.length).toBe(1);
     });
-    it.each(['\u212aey65400=abcd', '\u0130pv4hint=192.0.2.1', 'mandatory=\u0130pv4hint'])('does not read the key of %s', (param) => {
+    it.each(['\u212aey65400=abcd', '\u0130pv4hint=192.0.2.1', 'mandatory=\u0130pv4hint',
+        'constructor', 'mandatory=constructor'])('does not read the key of %s', (param) => {
         expect(() => new DNSRR_SVCB(null, `1 . ${param}`)).toThrow(DNSZonePresentationFormatError);
     });
 

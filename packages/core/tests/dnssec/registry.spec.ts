@@ -4,7 +4,7 @@
 import { KeyVerifyMode, DNSSecZone } from '../../src/dnssec/dnssec_zone';
 import { register_dnssec_handlers_into } from '../../src/dnssec/handlers';
 import { StringToRRType } from '../../src/types/dns_type_table';
-import { DNSZonePresentationFormatError } from '../../src/dns_exception';
+import { DNSZonePresentationFormatError, DNSZoneRDataFormatError } from '../../src/dns_exception';
 import { rdata_to_string } from '../../src/wire/rdata_decoder';
 import { WireBuilder } from '../../src/wire/dns_wire_util';
 import { ResourceRecord } from '../../src/zone/dns_zone';
@@ -42,8 +42,11 @@ describe('get_wire_body of an empty key, digest or next hashed owner', () => {
 
         const rr = new ResourceRecord('example.com.', 3600, 'IN', type, value);
         const b = new WireBuilder();
-        expect(() => rr.get_wire_body(b, dnssec_registry())).toThrow(DNSZonePresentationFormatError);
+        // The value is malformed RDATA (UF-063); building the handler itself
+        // says that its text is.
+        expect(() => rr.get_wire_body(b, dnssec_registry())).toThrow(DNSZoneRDataFormatError);
         expect(b.length).toBe(0);
+        expect(() => rr.get_handler(dnssec_registry())).toThrow(DNSZonePresentationFormatError);
     });
 });
 

@@ -19,22 +19,21 @@ import { ResourceRecord, ResourceRecordHandler } from '../dns_zone';
 import { DNSZonePresentationFormatError } from '../../dns_exception';
 
 // RFC 4398 §2.1: Certificate type mnemonics
-const CERT_TYPE_MAP: Record<string, number> = {
-    'PKIX': 1,
-    'SPKI': 2,
-    'PGP': 3,
-    'IPKIX': 4,
-    'ISPKI': 5,
-    'IPGP': 6,
-    'ACPKIX': 7,
-    'IACPKIX': 8,
-    'URI': 253,
-    'OID': 254,
-};
+const CERT_TYPES: ReadonlyMap<string, number> = new Map([
+    ['PKIX', 1],
+    ['SPKI', 2],
+    ['PGP', 3],
+    ['IPKIX', 4],
+    ['ISPKI', 5],
+    ['IPGP', 6],
+    ['ACPKIX', 7],
+    ['IACPKIX', 8],
+    ['URI', 253],
+    ['OID', 254],
+]);
 
 function parseCertType(s: string): number {
-    if (s in CERT_TYPE_MAP) return CERT_TYPE_MAP[s];
-    return parse_uint(s, 16, 'CERT type');
+    return CERT_TYPES.get(s) ?? parse_uint(s, 16, 'CERT type');
 }
 
 export class DNSRR_CERT extends ResourceRecordHandler {

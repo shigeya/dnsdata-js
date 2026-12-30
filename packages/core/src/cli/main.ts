@@ -22,6 +22,7 @@ import {
 } from '../resolver/doh';
 import { AuthClient } from '../resolver/auth/resolver_auth';
 import { Verifier, Resolver, Result } from '../verifier';
+import { ascii_upper } from '../wire/canonical_name';
 import { ResourceRecord } from '../zone/dns_zone';
 import { format_output } from './output';
 import { fetch_and_update_root_anchors } from './root_anchor_updater';
@@ -159,7 +160,7 @@ function parse_args(argv: string[]): CLIOptions {
     }
 
     opts.fqdn = positional[0];
-    opts.rrtype = positional[1].toUpperCase();
+    opts.rrtype = ascii_upper(positional[1]);
 
     try {
         StringToRRType(opts.rrtype);
