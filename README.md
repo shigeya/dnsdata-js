@@ -53,7 +53,11 @@ cd packages/core
 npm install
 ```
 
-Requirements: Node.js 14 or newer.
+Requirements: Node.js 14 or newer. The library uses Node's `crypto`, `net`,
+`tls` and `dgram`, so it does not run in a browser. There, use the WebAssembly
+module of [dnsdata-rs](https://github.com/shigeya/dnsdata-rs#browser),
+`crates/dnsdata-wasm`: it has its own cryptography, takes the option names of
+this library's `VerifierOptions`, and gives the same verdicts and result JSON.
 
 ## Quick start
 
