@@ -60,10 +60,11 @@ function spelled_as(signed: string, received: string): string {
 }
 
 // signed_ttl returns ttl, as received, or the longest time one of sigs, the
-// verified ones over the record, lets it be used if that is shorter: its
-// original TTL, and no longer than until it expires (RFC 4035 §5.3.3).
+// verified ones over the record, lets it be used if that is shorter: the TTL
+// it was received with itself (dnsdata-go UF-071), its original TTL, and no
+// longer than until it expires (RFC 4035 §5.3.3).
 export function signed_ttl(v: Verifier, ttl: number, sigs: readonly RRSig[]): number {
     const now = unix_seconds(v.now);
-    const usable = sigs.map((sig) => Math.min(sig.original_ttl, serial_sub(sig.expire, now)));
+    const usable = sigs.map((sig) => Math.min(sig.ttl, sig.original_ttl, serial_sub(sig.expire, now)));
     return Math.min(ttl, Math.max(0, ...usable));
 }
