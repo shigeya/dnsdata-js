@@ -46,6 +46,8 @@ import { ReasonCode, bogus_outcome, check_rrset } from './reason';
 import { MAX_SIG_CHECKS, type SigChecker, rrsigs_over } from './sig_checks';
 import { type Work, end_work, start_work, work_of } from './work';
 
+const CLASS_IN = 1;
+
 const TYPE_DNSKEY = StringToRRType('DNSKEY');
 const TYPE_DS     = StringToRRType('DS');
 const TYPE_RRSIG  = StringToRRType('RRSIG');
@@ -598,7 +600,25 @@ async function load_answer(v: Verifier, apex: DNSSecZone, apexName: string, name
 // in a zone: from the call's memo (cutDiscovery 'signer' only, no
 // event), else the Cache, else the resolver. A fetched answer goes to
 // the cache and the memo.
+//
+// Only the records of class IN, the class asked for, are returned: an RRSIG
+// is for an RRset of its own class (RFC 4035 §5.3.1), and neither a key nor
+// data of another class is an answer (dnsdata-go UF-069).
 async function fetch_records(
+    v: Verifier,
+    name: string,
+    qtype: number,
+    result: Result,
+    signal?: AbortSignal,
+): Promise<ResourceRecord[]> {
+    const records = await lookup(v, name, qtype, result, signal);
+    return records.every(is_class_in) ? records : records.filter(is_class_in);
+}
+
+const is_class_in = (rr: ResourceRecord): boolean => rr.rrclass === CLASS_IN;
+
+// lookup is fetch_records with the records of every class.
+async function lookup(
     v: Verifier,
     name: string,
     qtype: number,

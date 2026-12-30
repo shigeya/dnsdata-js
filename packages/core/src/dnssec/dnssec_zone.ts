@@ -163,9 +163,14 @@ export class DNSSecZone extends Zone {
     find_rrsigs(name: string, type_covered: number, signer?: string): RRSig[] {
         const rrsig_type = StringToRRType('RRSIG');
         const candidates = this.find_rrset(name, rrsig_type);
+        // An RRSIG of another class than the RRset is not one over it (RFC
+        // 4035 §5.3.1, dnsdata-go UF-069). Without an RRset, those of every
+        // class are returned.
+        const covered = this.find_rrset(name, type_covered);
         const result: RRSig[] = [];
 
         for (const rr of candidates) {
+            if (covered.length > 0 && rr.rrclass !== covered[0].rrclass) continue;
             const handler = this.handler(rr);
             if (handler instanceof RRSig && handler.type_covered === type_covered) {
                 if (!signer || equal_canonical_names(handler.signer, signer)) {

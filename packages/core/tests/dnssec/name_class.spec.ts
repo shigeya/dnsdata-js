@@ -53,6 +53,15 @@ it('does not take records of two classes for an RRset', () => {
     expect(zone.sign_rr(owner, TTL, TYPE_A, key.signing_key(), INCEPTION, EXPIRE)).toBeNull();
 });
 
+// An RRSIG is over an RRset of its own class (RFC 4035 §5.3.1).
+it.each([['IN', 1], ['CHAOS', 0]])('find_rrsigs with an RRSIG of class %s over an RRset of class IN: %d', (rrclass, want) => {
+    const owner = 'www.example.';
+    const zone = new DNSSecZone();
+    zone.add_rr_from_parts(owner, TTL, 'IN', 'A', '192.0.2.1');
+    zone.add_rr_from_parts(owner, TTL, rrclass, 'RRSIG', `A 13 2 ${TTL} ${EXPIRE} ${INCEPTION} 1 example. AAAA`);
+    expect(zone.find_rrsigs(owner, TYPE_A)).toHaveLength(want);
+});
+
 // A key above 4096 bits is not used, whether the signature is right or not.
 it.each([[4096, true], [4104, false]])('DNSKey.verify with an RSA key of %d bits: %s', (bits, want) => {
     const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', { modulusLength: bits });
