@@ -722,11 +722,14 @@ export class Zone {
             .join('\n');
     }
 
+    // print writes one record per line in presentation form, filtered to
+    // type when it is given and non-zero (0 means every type, as in
+    // dnsdata-go).
     print(type?: ns_type): string {
         const lines: string[] = [];
         for (const list of this.records.values()) {
             for (const rr of list) {
-                if (type === undefined || rr.type === type) {
+                if (!type || rr.type === type) {
                     lines.push(rr.to_string());
                 }
             }

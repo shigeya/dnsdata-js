@@ -11,7 +11,7 @@ import { ResolverResponse } from '../../src/resolver/response';
 import { RRTypeName } from '../../src/types/dns_type_table';
 import { Resolver, Result, Verdict, Verifier } from '../../src/verifier';
 import {
-    Config, EXIT_OK, EXIT_QUERY_ERROR, EXIT_USAGE, Env, Transport, net_resolver, parse_duration_ms, run,
+    Config, EXIT_OK, EXIT_QUERY_ERROR, EXIT_USAGE, Env, Transport, net_resolver, parse_args, parse_duration_ms, run,
 } from '../../src/cli/dnsview';
 import { DoTAllServersFailedError } from '../../src/resolver/dot';
 import { DoHAllProvidersFailedError } from '../../src/resolver/doh';
@@ -331,8 +331,23 @@ describe('dnsview usage', () => {
 
     it.each([
         ['10s', 10_000], ['500ms', 500], ['1m30s', 90_000], ['1.5s', 1500], ['2h', 7_200_000], ['0', 0],
-        ['10', null], ['', null], ['s', null], ['-1s', null],
+        ['.5s', 500], ['1.s', 1000], ['+1s', 1000], ['1h.5m', 3_630_000], ['+0', 0],
+        ['100us', 0.1], ['250000ns', 0.25], ['1\u00b5s', 0.001], ['1\u03bcs', 0.001],
+        ['10', null], ['', null], ['s', null], ['.s', null], ['+', null], ['1x', null], ['1s ', null],
+        ['1_0s', null], ['3000000h', null],
+        ['-1s', -1000],
     ] as const)('parse_duration_ms(%j) = %j', (input, want) => {
-        expect(parse_duration_ms(input)).toBe(want);
+        const got = parse_duration_ms(input);
+        if (want === null) expect(got).toBeNull();
+        else expect(got).toBeCloseTo(want, 9);
+    });
+
+    // The spellings of strconv.ParseBool.
+    it.each([
+        ...['1', 't', 'T', 'TRUE', 'true', 'True'].map((s) => [s, true] as const),
+        ...['0', 'f', 'F', 'FALSE', 'false', 'False'].map((s) => [s, false] as const),
+    ])('-cd=%s is %s', (text, want) => {
+        const parsed = parse_args(['-server', '192.0.2.53', `-cd=${text}`, '-timeout', '.5s', 'x.test.']);
+        expect(parsed).toMatchObject({ kind: 'config', config: { cd: want, timeout_ms: 500 } });
     });
 });

@@ -26,7 +26,7 @@
 
 import { RRTypeToString } from '../types/dns_type_table';
 import { canonical_name } from '../wire/canonical_name';
-import { BUILTIN_ROOT_ANCHORS, RootAnchors } from '../dnssec/root_anchors';
+import { RootAnchors, builtinRootAnchors } from '../dnssec/root_anchors';
 import { register_dnssec_handlers_into } from '../dnssec/handlers';
 import { VerifiedSignatures } from '../dnssec/verified_signatures';
 import { Registry } from '../zone/registry';
@@ -159,7 +159,7 @@ export class Verifier {
             throw new VerifierConfigError('verifier: resolver is required');
         }
         this.resolver = opts.resolver;
-        this.anchors = opts.trustAnchors ?? BUILTIN_ROOT_ANCHORS;
+        this.anchors = opts.trustAnchors ?? builtinRootAnchors();
         this.now = opts.now ?? (() => new Date());
         if (opts.cache != null) this.cache = opts.cache;
         if (opts.verifiedSignatures != null) {

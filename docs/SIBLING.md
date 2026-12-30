@@ -144,6 +144,14 @@ intentional language-idiomatic choices:
   living in `dns_exception.ts`; callers discriminate via `instanceof`.
   Go uses sentinel `var Err…` values in per-package `errors.go` files;
   callers discriminate via `errors.Is`.
+- **Ed448.** The validator here verifies algorithm 16, through Node's
+  `crypto`; the two others treat it as unsupported. `AlgorithmSupported(16)`
+  is false in all three, since it names what they have in common.
+- **`dnsview -opkey`.** Only dnsdata-go and dnsdata-rs have this flag.
+  Everything else of the command is the same.
+- **`JSON.stringify(result)`.** The text dnsdata-go and dnsdata-rs write,
+  except that they write an empty `chain` as `null`, where this is `[]`, and
+  `<`, `>` and `&` as `\u003c`, `\u003e` and `\u0026`.
 
 ## The Rust sibling
 
@@ -161,7 +169,9 @@ equals. What this means on the TS side:
   copies and are never edited in place.
 - **Contract.** The `Result` JSON, verdict and reason-code strings,
   presentation strings and wire output are byte-for-byte the same in all
-  three.
+  three, but for the two spellings of JSON named above.
+  `tests/verifier/go_parity.spec.ts` compares them with results of
+  dnsdata-go.
 - **Versions.** dnsdata-rs's first release is 0.15.0, together with
   dnsdata-go and dnsdata-js; the three keep the same numbers.
 

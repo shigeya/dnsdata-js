@@ -51,7 +51,7 @@ describe('the digest of a trust anchor', () => {
     ])('is not read with white space and something else: %j', async (text) => {
         const res = await with_digests(text);
         expect(res.verdict).toBe(Verdict.Bogus);
-        expect(res.bogusReason).toBe('root KSK does not match any configured trust anchor; ' +
+        expect(res.bogusReason).toBe('verifier: root KSK does not match any trust anchor; ' +
             `the digest of the anchor with key tag ${good.ds[0].keyTag} is not hexadecimal: "${text}"`);
     });
 
@@ -59,16 +59,23 @@ describe('the digest of a trust anchor', () => {
         const res = await with_digests(text);
         expect(res.verdict).toBe(Verdict.Bogus);
         expect(res.reasonCode).toBe(ReasonCode.TrustAnchorMismatch);
-        expect(res.bogusReason).toBe('root KSK does not match any configured trust anchor; ' +
+        expect(res.bogusReason).toBe('verifier: root KSK does not match any trust anchor; ' +
             `the digest of the anchor with key tag ${good.ds[0].keyTag} is empty`);
         expect((await with_digests(text, digest)).verdict).toBe(Verdict.Secure);
         expect((await with_digests(digest, text)).verdict).toBe(Verdict.Secure);
+    });
+
+    it('is not looked for without an anchor', async () => {
+        const res = await with_digests();
+        expect(res.verdict).toBe(Verdict.Bogus);
+        expect(res.reasonCode).toBe(ReasonCode.TrustAnchorMismatch);
+        expect(res.bogusReason).toBe('no trust anchors configured');
     });
 
     // One that is read but is not the digest, however it begins.
     it.each([2, 20, 62])('does not match when only its first %i digits are there', async (n) => {
         const res = await with_digests(digest.slice(0, n));
         expect(res.verdict).toBe(Verdict.Bogus);
-        expect(res.bogusReason).toBe('root KSK does not match any configured trust anchor');
+        expect(res.bogusReason).toBe('verifier: root KSK does not match any trust anchor');
     });
 });

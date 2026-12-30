@@ -117,5 +117,6 @@ b.example. A 192.0.2.1
         z.add_rr_from_parts('b.example.', 60, 'IN', 'A', '192.0.2.2');
         z.add_rr_from_parts('a.example.', 60, 'IN', 'A', '192.0.2.1');
         expect(z.print()).toBe('b.example. 60 IN A 192.0.2.2\na.example. 60 IN A 192.0.2.1');
+        expect(z.print(0)).toBe(z.print()); // 0 is every type, as in dnsdata-go
     });
 });

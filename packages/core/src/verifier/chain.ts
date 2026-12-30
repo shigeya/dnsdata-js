@@ -18,7 +18,7 @@ import { canonical_name } from '../wire/canonical_name';
 import { domain_name2wire } from '../wire/dns_wire';
 import { split_labels } from '../wire/escape';
 import { Verdict, MAX_ALIAS_HOPS, combine_verdicts } from './verdict';
-import { DSSummary, HopOutcome, KeySummary, Result, SigCheck, ZoneStep } from './result';
+import { DSSummary, HopOutcome, KeySummary, Result, SigCheck, ZoneStep, in_go_order } from './result';
 import { SigStatus, verifiable_algorithm } from '../dnssec/sigcheck';
 import { add_step, add_zone_sigs } from './sigcheck';
 import { StepKind, emit, emit_alias, emit_lookup, emit_verdict } from './events';
@@ -91,7 +91,7 @@ export async function validate(v: Verifier, qname: string, qtype: number, signal
     start_work(result, () => new_zone(v));
     if (v.cutDiscovery === 'signer') start_memo(result);
     try {
-        return await walk(v, qname, qtype, result, signal);
+        return in_go_order(await walk(v, qname, qtype, result, signal));
     } finally {
         end_memo(result);
         end_work(result);
@@ -398,7 +398,7 @@ async function descend_into(v: Verifier, parent: DNSSecZone, parentName: string,
     await load_records(v, zone, childName, TYPE_DNSKEY, result, signal);
 
     // Only the keys matching the validated DS rrset are trusted.
-    const match = match_ksks_with_ds(zone, answer, parentName, childName, work_of(result).sigs);
+    const match = match_ksks_with_ds(zone, answer, childName, work_of(result).sigs);
     if (!Array.isArray(match)) return { status: 'bogus', ...match, answer, zone, sigs: dsCheck.sigs };
     work_of(result).sigs.trust(childName, match);
 
@@ -471,7 +471,7 @@ async function resolve_leaf(v: Verifier, apex: DNSSecZone, currentName: string, 
             if (dname) return dname;
             add_zone_sigs(v, result, currentName, check.sigs);
             return bogus_outcome(currentName,
-                `RRSIG over ${qname}/${qtype_mnemonic(qtype)} did not verify under ${currentName}`, check.code);
+                `RRSIG over ${qname}/${qtype_mnemonic(qtype)} did not verify`, check.code);
         }
         // Verified. RFC 4035 §5.3.2: if the Labels field of the RRSIG
         // that verifies is fewer than qname's label count, not
@@ -738,13 +738,15 @@ function anchor_digest(anchor: RootAnchorDS): Uint8Array | null {
 // anchor_mismatch says why no root KSK is trusted, and which trust anchors
 // have a digest that is empty or cannot be read: they are written by hand.
 function anchor_mismatch(v: Verifier): string {
-    const why = (v.anchors.ds ?? []).map((anchor) => {
+    const anchors = v.anchors.ds ?? [];
+    if (anchors.length === 0) return 'no trust anchors configured';
+    const why = anchors.map((anchor) => {
         const digest = anchor_digest(anchor);
         const what = `; the digest of the anchor with key tag ${anchor.keyTag} is`;
         if (digest === null) return `${what} not hexadecimal: "${anchor.digest}"`;
         return digest.length === 0 ? `${what} empty` : '';
     });
-    return `root KSK does not match any configured trust anchor${why.join('')}`;
+    return `verifier: root KSK does not match any trust anchor${why.join('')}`;
 }
 
 // Returns the proper-suffix zone names of qname from shallowest to
@@ -811,10 +813,10 @@ function summarize_ds(zoneName: string, parent: DNSSecZone): DSSummary[] {
 // are left out where one of SHA-256 is there (without_sha1). The SEP flag
 // is not required (RFC 4034 §2.1.1). Each digest compared counts as a
 // check of sigs; past its limit no key matches.
-function match_ksks_with_ds(childZone: DNSSecZone, parentZone: DNSSecZone, parentName: string,
+function match_ksks_with_ds(childZone: DNSSecZone, parentZone: DNSSecZone,
                             childName: string, sigs: SigChecker): DNSKey[] | { reason: string; code: ReasonCode } {
     if (childZone.find_rrset(childName, TYPE_DNSKEY).length === 0) {
-        return { reason: `no DNSKEY records at ${childName}`, code: ReasonCode.NoDNSKEY };
+        return { reason: `verifier: no DNSKEY records at ${childName}`, code: ReasonCode.NoDNSKEY };
     }
     const dses = without_sha1(parentZone.find_rrset(childName, TYPE_DS)
         .map((rr) => parentZone.handler(rr))
@@ -824,7 +826,7 @@ function match_ksks_with_ds(childZone: DNSSecZone, parentZone: DNSSecZone, paren
             ds.key_tag === key.key_tag && ds.algorithm === key.algorithm &&
             sigs.take(1) && usable_ds(ds) && ds.verify_digest(key.get_ds_digest_data())));
     if (ksks.length > 0) return ksks;
-    return { reason: `no DNSKEY at ${childName} matched a DS record in ${parentName}`, code: ReasonCode.DSMismatch };
+    return { reason: `no DNSKEY at ${childName} matched a DS in parent`, code: ReasonCode.DSMismatch };
 }
 
 // without_sha1 returns dses without the DS records of digest type SHA-1

@@ -92,7 +92,8 @@ User data location: `~/.dnsdata/` — shared with `dnsdata-go`.
 runs the chain Verifier against one server and prints one JSON line per
 query, `{"query":{"name","type"},"server","error"?,"result"}`, where
 `result` is the verifier `Result` (or `null` when validation threw).
-It ports dnsdata-go's `cmd/dnsview` with the same flags:
+It ports dnsdata-go's `cmd/dnsview` with the same flags, except `-opkey`,
+which it does not have:
 
 ```bash
 dnsview -server 192.0.2.53 -type A,TXT example.com.

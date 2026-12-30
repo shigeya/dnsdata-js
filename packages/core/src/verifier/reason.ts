@@ -6,7 +6,7 @@
 import { DNSSecZone, KeyVerifyMode } from '../dnssec/dnssec_zone';
 import { SigResult, SigStatus, rrset_verified } from '../dnssec/sigcheck';
 import { Verdict } from './verdict';
-import { HopOutcome, Result, SigCheck } from './result';
+import { HopOutcome, Result, SigCheck, in_go_order } from './result';
 import { sig_checks } from './sigcheck';
 import {
     VerifierBogusError, VerifierDSMismatchError, VerifierError, VerifierNoDNSKEYError, VerifierNoDSError,
@@ -184,7 +184,7 @@ export function check_rrset(v: Verifier, z: DNSSecZone, zone_name: string, name:
     const message = `verifier: ${name}/${qtype_mnemonic(rrtype)}: ${error.message}`;
     if (check.code === ReasonCode.UnsupportedAlgorithm) {
         result.reasonCode = check.code;
-        throw new VerifierUnsupportedAlgoError(message, result);
+        throw new VerifierUnsupportedAlgoError(message, in_go_order(result));
     }
     throw new VerifierError(message);
 }

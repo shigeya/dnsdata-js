@@ -133,6 +133,42 @@ export interface Result {
     answer?: Answer;
 }
 
+// in_go_order returns result with its fields in the order dnsdata-go and
+// dnsdata-rs write them, and the names in evidence sorted as Go sorts the
+// keys of a map, so that JSON.stringify gives the same text as they do. A
+// field without a value is left out.
+export function in_go_order(result: Result): Result {
+    const { evidence } = result;
+    return {
+        verdict: result.verdict,
+        chain: result.chain,
+        ...present(result, 'insecureAt', 'insecureReason', 'negativeReason', 'negativeSoa',
+            'bogusAt', 'bogusReason', 'reasonCode'),
+        evidence: {
+            dnskeys: sorted_by_name(evidence.dnskeys),
+            dses: sorted_by_name(evidence.dses),
+            rrsigs: sorted_by_name(evidence.rrsigs),
+        },
+        ...present(result, 'aliases', 'wildcard', 'answer'),
+    };
+}
+
+// present returns the fields of result named, in that order, without those
+// that have no value.
+function present(result: Result, ...names: (keyof Result)[]): Partial<Result> {
+    return names.reduce<Partial<Result>>(
+        (out, name) => (result[name] === undefined ? out : { ...out, [name]: result[name] }), {});
+}
+
+function sorted_by_name(lists: Record<string, string[]>): Record<string, string[]> {
+    const out: Record<string, string[]> = {};
+    for (const name of Object.keys(lists).sort()) {
+        // A name can be __proto__, which an assignment would not add.
+        Object.defineProperty(out, name, { value: lists[name], writable: true, enumerable: true, configurable: true });
+    }
+    return out;
+}
+
 // Answer is a validated RRset with the signatures that verified it.
 export interface Answer {
     name:       string;

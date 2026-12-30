@@ -91,11 +91,14 @@ export function StringToAlgorithm(s: string): number {
     throw new UnknownAlgorithmError(s);
 }
 
-// AlgorithmSupported reports whether the chain validator can verify
-// signatures made with algorithm a today. RSA (SHA1 / SHA256 / SHA512),
-// ECDSA (P-256 / P-384), and Ed25519 are supported; Ed448 and the
+// AlgorithmSupported reports whether all three siblings (dnsdata-go,
+// dnsdata-js, dnsdata-rs) can verify signatures made with algorithm a: RSA
+// (SHA1 / SHA256 / SHA512), ECDSA (P-256 / P-384), and Ed25519. The
 // deprecated RSAMD5 / DSA / GOST algorithms are recognised by
 // AlgorithmToString but not validated.
+//
+// It is false for Ed448 (16), which the chain validator here does verify,
+// through Node's crypto, and the two others do not.
 export function AlgorithmSupported(a: number): boolean {
     switch (a) {
         case AlgoRSASHA1:

@@ -25,9 +25,9 @@
 //
 // Ports dnsdata-go `cmd/dnsview` (UP-020). Flags are parsed the way Go's
 // `flag` package does: `-name value`, `-name=value` or `--name`, and
-// parsing stops at the first argument that is not a flag. The JSON is
-// compared with the Go command by meaning, not byte for byte (empty
-// chain / evidence, timestamp precision and key order may differ).
+// parsing stops at the first argument that is not a flag. The JSON is the
+// text the Go command writes, but for an empty chain (`[]` here, `null`
+// there) and for `<`, `>` and `&`, which Go writes as escapes.
 
 import * as fs from 'fs';
 import { registerAllHandlers } from '../index';
@@ -100,10 +100,22 @@ export type ParseOutcome =
     | { kind: 'help' }
     | { kind: 'error'; message: string };
 
-const VALUE_FLAGS = new Set(['server', 'transport', 'anchors', 'type', 'timeout', 'cut-discovery']);
+// The spellings Go's strconv.ParseBool reads.
+const BOOL_VALUES: ReadonlyMap<string, boolean> = new Map([
+    ...['1', 't', 'T', 'TRUE', 'true', 'True'].map((s): [string, boolean] => [s, true]),
+    ...['0', 'f', 'F', 'FALSE', 'false', 'False'].map((s): [string, boolean] => [s, false]),
+]);
+
+const VALUE_FLAGS =new Set(['server', 'transport', 'anchors', 'type', 'timeout', 'cut-discovery']);
 const BOOL_FLAGS = new Set(['cd']);
 
-const DURATION_UNITS_MS: Record<string, number> = { ms: 1, s: 1000, m: 60_000, h: 3_600_000 };
+// The micro sign and the Greek letter are both read as µ.
+const DURATION_UNITS_MS: ReadonlyMap<string, number> = new Map([
+    ['ns', 1e-6], ['us', 1e-3], ['\u00b5s', 1e-3], ['\u03bcs', 1e-3],
+    ['ms', 1], ['s', 1000], ['m', 60_000], ['h', 3_600_000],
+]);
+// 2^63 nanoseconds.
+const MAX_DURATION_MS = 2 ** 63 / 1e6;
 
 // Queries cfg.server directly: UDP with the client's default
 // retransmissions, then TCP on truncation. cfg.timeout_ms bounds each
@@ -189,8 +201,9 @@ export function parse_args(argv: readonly string[]): ParseOutcome {
         if (name === 'h' || name === 'help') return { kind: 'help' };
         if (BOOL_FLAGS.has(name)) {
             const v = eq < 0 ? 'true' : body.slice(eq + 1);
-            if (v !== 'true' && v !== 'false') return { kind: 'error', message: `invalid boolean value "${v}" for -${name}` };
-            cd = v === 'true';
+            const value = BOOL_VALUES.get(v);
+            if (value === undefined) return { kind: 'error', message: `invalid boolean value "${v}" for -${name}` };
+            cd = value;
         } else if (VALUE_FLAGS.has(name)) {
             if (eq >= 0) {
                 values[name] = body.slice(eq + 1);
@@ -263,17 +276,19 @@ function server_for(transport: Transport, server: string): string | null {
     }
 }
 
-// Go-style durations: one or more <number><unit> with unit ms, s, m or
-// h ("10s", "1m30s", "1.5s"). A bare "0" is zero. null when malformed.
+// The durations Go's time.ParseDuration reads: a sign or none, then one or
+// more <number><unit> ("10s", "1m30s", "1.5s", ".5s"). A bare "0" is zero.
+// null when malformed or beyond the range of a time.Duration.
 export function parse_duration_ms(s: string): number | null {
-    if (s === '0') return 0;
-    if (!/^(\d+(\.\d+)?(ms|s|m|h))+$/.test(s)) return null;
-    const part = /(\d+(?:\.\d+)?)(ms|s|m|h)/g;
-    let total = 0;
-    for (let m = part.exec(s); m !== null; m = part.exec(s)) {
-        total += Number(m[1]) * DURATION_UNITS_MS[m[2]];
-    }
-    return total;
+    const sign = s.startsWith('-') ? -1 : 1;
+    const body = s.replace(/^[-+]/, '');
+    if (body === '0') return 0;
+    if (!/^((\d+\.?\d*|\.\d+)(ns|us|\u00b5s|\u03bcs|ms|s|m|h))+$/.test(body)) return null;
+    const total = (body.match(/[\d.]+[^\d.]+/g) ?? []).reduce((sum, part) => {
+        const unit = part.replace(/^[\d.]+/, '');
+        return sum + Number(part.slice(0, part.length - unit.length)) * (DURATION_UNITS_MS.get(unit) ?? NaN);
+    }, 0);
+    return total > MAX_DURATION_MS ? null : sign * total;
 }
 
 function cross_queries(names: readonly string[], qtypes: readonly number[]): Query[] {
