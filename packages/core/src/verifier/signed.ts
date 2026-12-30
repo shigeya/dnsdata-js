@@ -3,7 +3,7 @@
 // the text and the TTL the record was received with.
 // Ports dnsdata-go `verifier/signed.go`.
 
-import { unix_seconds } from '../dnssec/clock';
+import { serial_sub, unix_seconds } from '../dnssec/clock';
 import { DNSSecZone } from '../dnssec/dnssec_zone';
 import { RRSig } from '../dnssec/rrsig';
 import { StringToRRType } from '../types/dns_type_table';
@@ -64,6 +64,6 @@ function spelled_as(signed: string, received: string): string {
 // original TTL, and no longer than until it expires (RFC 4035 §5.3.3).
 export function signed_ttl(v: Verifier, ttl: number, sigs: readonly RRSig[]): number {
     const now = unix_seconds(v.now);
-    const usable = sigs.map((sig) => Math.min(sig.original_ttl, sig.expire - now));
+    const usable = sigs.map((sig) => Math.min(sig.original_ttl, serial_sub(sig.expire, now)));
     return Math.min(ttl, Math.max(0, ...usable));
 }

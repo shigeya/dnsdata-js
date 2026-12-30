@@ -31,7 +31,7 @@ const file = path.join(__dirname, '..', 'testdata', 'verifier_answers.json');
 const { cases } = JSON.parse(fs.readFileSync(file, 'utf8')) as { cases: AnswersCase[] };
 
 // The kinds of cases that the next changes are for.
-const TO_COME = ['time', 'ttl', 'nsec', 'nsec3', 'order', 'bitmap'];
+const TO_COME = ['ttl','nsec', 'nsec3', 'order', 'bitmap'];
 
 const is_decided = (c: AnswersCase): boolean => !TO_COME.includes(c.name.split(':')[0]);
 

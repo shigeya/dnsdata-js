@@ -10,7 +10,7 @@ import { StringToRRType, RRTypeName } from '../types/dns_type_table';
 import { Zone, ResourceRecord, ResourceRecordHandler } from '../zone/dns_zone';
 import { Registry, default_registry } from '../zone/registry';
 import { DNSZoneRDataFormatError } from '../dns_exception';
-import { unix_seconds } from './clock';
+import { serial_sub, unix_seconds } from './clock';
 import { DNSKey, RRSig, DNSRR_DS } from './dnssec_rr';
 import { equal_canonical_names, label_count, last_n_labels, signer_contains, wildcard_at } from './dnssec_util';
 import { SigResult, SigStatus, as_error, rrset_verified, signs_zone_data, verify_with_any } from './sigcheck';
@@ -127,8 +127,8 @@ export class DNSSecZone extends Zone {
     private validity_status(rrsig: RRSig): SigStatus {
         if (this._now === null) return SigStatus.Verified;
         const t = unix_seconds(this._now);
-        if (t < rrsig.inception) return SigStatus.NotYetValid;
-        if (t > rrsig.expire) return SigStatus.Expired;
+        if (t < 0 || serial_sub(t, rrsig.inception) < 0) return SigStatus.NotYetValid;
+        if (serial_sub(rrsig.expire, t) < 0) return SigStatus.Expired;
         return SigStatus.Verified;
     }
 
