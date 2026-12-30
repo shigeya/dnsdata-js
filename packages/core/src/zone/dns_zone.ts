@@ -9,7 +9,7 @@ import { is_fully_qualified } from '../wire/escape';
 import { check_uint, read_uint, type UintBits } from '../wire/uint';
 import { rdata_to_string, format_generic_rdata } from '../wire/rdata_decoder';
 import { StringToRRType, StringToRRClass, RRTypeName, RRClassName } from '../types/dns_type_table';
-import { DNSZoneRDataFormatError } from '../dns_exception';
+import { DNSWireError, DNSZoneException, DNSZoneRDataFormatError, UnknownRRTypeError } from '../dns_exception';
 import {
     GENERIC_RDATA_MARKER,
     MAX_RDATA_LENGTH,
@@ -633,6 +633,21 @@ export class Zone {
         return result;
     }
 
+    // Adds the record of one line of read_string, class IN, and reports whether
+    // there is one: a TTL out of range (null), an unknown type or a malformed
+    // name is no record, and the line is skipped as in dnsdata-go (UF-048).
+    private _add_line(name: string, origin: string, ttl: number | null, type: string, value: string): boolean {
+        if (ttl === null) return false;
+        const label = origin ? this._qualify(name, origin) : name;
+        try {
+            this.add_rr_from_parts(label, ttl, 'IN', type, value);
+            return true;
+        } catch (e) {
+            if (e instanceof UnknownRRTypeError || e instanceof DNSZoneException || e instanceof DNSWireError) return false;
+            throw e;
+        }
+    }
+
     // Qualify a name relative to origin: if name doesn't end with '.', append origin
     private _qualify(name: string, origin: string): string {
         if (name === '@') return origin;
@@ -648,9 +663,9 @@ export class Zone {
         let origin = '';
         let default_ttl = 0;
 
-        for (let line of lines) {
-            // Strip comments
-            line = without_comment(line);
+        for (const raw of lines) {
+            // Strip the CR of a CR LF line end (UF-047), then comments
+            let line = without_comment(raw.endsWith('\r') ? raw.slice(0, -1) : raw);
 
             // Skip blank lines
             if (/^\s*$/.test(line)) continue;
@@ -690,7 +705,7 @@ export class Zone {
             // Handle $TTL directive
             const ttl_match = line.match(/^\$TTL\s+(\d+)/i);
             if (ttl_match) {
-                default_ttl = parseInt(ttl_match[1]);
+                default_ttl = read_uint(ttl_match[1], 32) ?? 0; // out of range: none
                 continue;
             }
 
@@ -702,18 +717,14 @@ export class Zone {
             // Try parsing with explicit class: LABEL TTL CLASS TYPE VALUE
             let m = line.match(/^(\S+)\s+(\d+)\s+(IN)\s+(\S+)\s+(\S.*|)$/);
             if (m) {
-                const label = origin ? this._qualify(m[1], origin) : m[1];
-                this.add_rr_from_parts(label, parseInt(m[2]), m[3], m[4], m[5]);
-                prev_label = m[1];
+                if (this._add_line(m[1], origin, read_uint(m[2], 32), m[4], m[5])) prev_label = m[1];
                 continue;
             }
 
             // Try parsing without class: LABEL TTL TYPE VALUE
             m = line.match(/^(\S+)\s+(\d+)\s+(\S+)\s+(\S.*|)$/);
             if (m) {
-                const label = origin ? this._qualify(m[1], origin) : m[1];
-                this.add_rr_from_parts(label, parseInt(m[2]), 'IN', m[3], m[4]);
-                prev_label = m[1];
+                if (this._add_line(m[1], origin, read_uint(m[2], 32), m[3], m[4])) prev_label = m[1];
                 continue;
             }
 
@@ -721,26 +732,13 @@ export class Zone {
             if (default_ttl > 0) {
                 m = line.match(/^(\S+)\s+(IN)\s+(\S+)\s+(\S.*|)$/);
                 if (m) {
-                    const label = origin ? this._qualify(m[1], origin) : m[1];
-                    this.add_rr_from_parts(label, default_ttl, m[2], m[3], m[4]);
-                    prev_label = m[1];
+                    if (this._add_line(m[1], origin, default_ttl, m[3], m[4])) prev_label = m[1];
                     continue;
                 }
 
                 // LABEL TYPE VALUE (no class, no TTL)
                 m = line.match(/^(\S+)\s+(\S+)\s+(\S.*|)$/);
-                if (m) {
-                    // Only match if the second field looks like an RR type
-                    try {
-                        StringToRRType(m[2]);
-                        const label = origin ? this._qualify(m[1], origin) : m[1];
-                        this.add_rr_from_parts(label, default_ttl, 'IN', m[2], m[3]);
-                        prev_label = m[1];
-                        continue;
-                    } catch (_) {
-                        // Not a valid type, skip
-                    }
-                }
+                if (m && this._add_line(m[1], origin, default_ttl, m[2], m[3])) prev_label = m[1];
             }
         }
         return true;

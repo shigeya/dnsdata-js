@@ -354,6 +354,48 @@ www IN A 93.184.216.35
         expect(zone.find_rr("www.example.com.", 1)!.value).toBe("93.184.216.35");
     });
 
+    // UF-047: the lines of a file with CR LF line ends.
+    it("reads the same records with CR LF line ends", () => {
+        const text = `$ORIGIN example.com.
+$TTL 3600 ; an hour
+@ IN SOA ns1.example.com. admin.example.com. ( 1 3600
+  900 604800 86400 )
+@ 60 IN A 192.0.2.1 ; a comment
+
+  MX 10 mail.example.com.
+www TXT "a b" c
+`;
+        const read = (t: string): string[] => {
+            const zone = new Zone();
+            zone.read_string(t);
+            return zone.all_records().map((rr) => rr.to_string());
+        };
+        const records = read(text.replace(/\n/g, "\r\n"));
+        expect(records).toHaveLength(4);
+        expect(records).toEqual(read(text));
+    });
+
+    // UF-048: a line that is not a record is skipped, whatever is wrong with it.
+    it.each([
+        ["an unknown type", "bad.example. 60 IN NOPE x"],
+        ["an unknown type without a class", "bad.example. 60 NOPE x"],
+        ["another class", "bad.example. 60 CH A 192.0.2.9"],
+        ["a type in lower case", "bad.example. 60 IN a 192.0.2.9"],
+        ["a class in lower case", "bad.example. 60 in A 192.0.2.9"],
+        ["a TTL out of range", "bad.example. 4294967296 IN A 192.0.2.9"],
+        ["no value", "bad.example. 60 IN A"],
+    ])("skips a line with %s and reads the next one", (_what, line) => {
+        const zone = new Zone();
+        expect(zone.read_string(`${line}\nok.example. 60 IN A 192.0.2.1\n`)).toBe(true);
+        expect(zone.all_records().map((rr) => rr.to_string())).toEqual(["ok.example. 60 IN A 192.0.2.1"]);
+    });
+
+    it("skips the lines that rely on a $TTL out of range", () => {
+        const zone = new Zone();
+        zone.read_string("$TTL 60\n$TTL 4294967296\na.example. A 192.0.2.1\nb.example. 60 A 192.0.2.2\n");
+        expect(zone.all_records().map((rr) => rr.label)).toEqual(["b.example."]);
+    });
+
     it("FQDN names are not affected by $ORIGIN", () => {
         const zone_text = `$ORIGIN example.com.
 other.net. 3600 IN A 1.2.3.4
