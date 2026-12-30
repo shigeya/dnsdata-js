@@ -59,6 +59,12 @@ describe('DNSRR_NSEC.proves_no_data', () => {
         expect(nsec.proves_no_data(TYPE_AAAA)).toBe(true);
     });
 
+    // A name with an NSEC has both (RFC 4035 §5.4).
+    it.each(['NSEC', 'RRSIG'])('returns false for %s, listed or not', (qtype) => {
+        const nsec = new DNSRR_NSEC(null, 'next.example. A');
+        expect(nsec.proves_no_data(StringToRRType(qtype))).toBe(false);
+    });
+
     it('returns false when qtype is present', () => {
         const nsec = new DNSRR_NSEC(null, 'next.example. A AAAA RRSIG NSEC');
         expect(nsec.proves_no_data(TYPE_AAAA)).toBe(false);
@@ -83,6 +89,11 @@ describe('DNSRR_NSEC.proves_no_ds', () => {
 
     it('rejects bitmaps that include SOA (zone apex, not a delegation)', () => {
         const nsec = new DNSRR_NSEC(null, 'next.example. NS SOA RRSIG NSEC');
+        expect(nsec.proves_no_ds()).toBe(false);
+    });
+
+    it('rejects bitmaps that include CNAME', () => {
+        const nsec = new DNSRR_NSEC(null, 'next.example. NS CNAME RRSIG NSEC');
         expect(nsec.proves_no_ds()).toBe(false);
     });
 

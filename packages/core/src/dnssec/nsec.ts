@@ -142,14 +142,15 @@ export class DNSRR_NSEC extends ResourceRecordHandler {
     // proves_no_data reports whether the bitmap shape is consistent with
     // a NODATA proof for qtype: qtype is absent AND CNAME is absent
     // (because a CNAME would otherwise have produced an answer rather
-    // than NODATA, RFC 4035 §5.4). For NSEC and RRSIG, which are next to
-    // a CNAME (RFC 4035 §2.5), only their own bit counts.
+    // than NODATA, RFC 4035 §5.4). It is false for NSEC and RRSIG: a name
+    // with an NSEC has both, whatever the bitmap says, which is not to be
+    // looked at for them (RFC 4035 §5.4; dnsdata-go UF-074).
     //
     // The caller must separately confirm this NSEC's owner equals qname
     // (matching denial) — that is what makes the absent qtype a
     // statement about qname rather than about a neighbour.
     proves_no_data(qtype: number): boolean {
-        return bitmap_proves_no_data(this, qtype);
+        return qtype !== TYPE_NSEC && qtype !== TYPE_RRSIG && bitmap_proves_no_data(this, qtype);
     }
 
     // proves_no_ds reports whether the bitmap shape matches a signed

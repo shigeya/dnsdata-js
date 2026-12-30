@@ -30,11 +30,6 @@ interface AnswersCase {
 const file = path.join(__dirname, '..', 'testdata', 'verifier_answers.json');
 const { cases } = JSON.parse(fs.readFileSync(file, 'utf8')) as { cases: AnswersCase[] };
 
-// The kinds of cases that the next changes are for.
-const TO_COME = ['bitmap'];
-
-const is_decided = (c: AnswersCase): boolean => !TO_COME.includes(c.name.split(':')[0]);
-
 function verifier_of(c: AnswersCase, cutDiscovery: CutDiscovery): Verifier {
     const answers = new Map(c.responses.map((r) => [`${r.name} ${StringToRRType(r.type)}`, r.records ?? []]));
     const query = (name: string, qtype: number): Promise<ResolverResponse> => {
@@ -54,7 +49,7 @@ function verifier_of(c: AnswersCase, cutDiscovery: CutDiscovery): Verifier {
 }
 
 describe.each<CutDiscovery>(['label', 'signer'])('shared answers, cuts by %s', (mode) => {
-    it.each(cases.filter(is_decided).map((c) => [c.name, c] as const))('%s', async (_name, c) => {
+    it.each(cases.map((c) => [c.name, c] as const))('%s', async (_name, c) => {
         const { verdict, reasonCode, answer, negativeSoa, negativeReason } =
             await verifier_of(c, mode).validate(c.qname, StringToRRType(c.qtype));
 
