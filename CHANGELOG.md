@@ -12,7 +12,14 @@ co-developed under the model described in
 "is your TS verifier as featureful as the Go one of the same
 version?" question answerable at a glance.
 
-## [Unreleased]
+## [0.25.0] — 2026-12-31
+
+Released together with dnsdata-go and dnsdata-rs 0.25.0. The three read and write the text of
+records in the same way, use DoH in the same way, and look at more of what RFC
+4034 and RFC 4035 have on the records of a proof. It is no security release: no
+false answer was Secure. **One change gives another value without an error, the
+first below: look for it in your zones before you upgrade.**
+Some input is refused that was not, hence a minor release.
 
 The numbers UF-NNN are those of the
 [catalogue in dnsdata-go](https://github.com/shigeya/dnsdata-go/blob/main/UPSTREAM_FEEDBACK.md).
