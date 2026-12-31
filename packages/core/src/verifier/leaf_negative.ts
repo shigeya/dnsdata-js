@@ -158,14 +158,19 @@ function describe_ce_proof(p: Nsec3CEProof): string {
 export function closest_encloser_proof_nsec3(z: DNSSecZone, zone_name: string, nsec3s: Nsec3Set,
                                              qname: string, work: Work): Nsec3CEProof | null {
     for (const a of ancestors_of(qname)) {
-        const matches = nsec3s.matching(a).filter(c => work.sigs.verifies_in(z, zone_name, c.owner, TYPE_NSEC3));
-        if (matches.length === 0) continue;
-        if (equal_canonical_names(a, qname) || !matches.every((c) => encloses_names(c.nsec3))) return null;
+        let ceOwner = '';
+        for (const c of nsec3s.matching(a)) {
+            if (!work.sigs.verifies_in(z, zone_name, c.owner, TYPE_NSEC3)) continue;
+            if (!encloses_names(c.nsec3)) return null;
+            ceOwner = ceOwner || c.owner;
+        }
+        if (ceOwner === '') continue;
+        if (equal_canonical_names(a, qname)) return null;
         const nc = next_closer_name(qname, a);
         if (nc === '') return null;
         const cover = covering_nsec3(z, zone_name, nsec3s, nc, work);
         if (!cover) return null;
-        return { ce: a, ceOwner: matches[0].owner, nc, ncOwner: cover.owner, span: opt_out_span(cover, nc) };
+        return { ce: a, ceOwner, nc, ncOwner: cover.owner, span: opt_out_span(cover, nc) };
     }
     return null;
 }
