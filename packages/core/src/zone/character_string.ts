@@ -1,5 +1,5 @@
-// Reading RFC 1035 <character-string>s in presentation form: the value of a
-// TXT or CAA record, and of an SvcParam. This module stays free of zone
+// Reading RFC 1035 <character-string>s in presentation form (the value of a
+// TXT or CAA record, and of an SvcParam) and writing them. This module stays free of zone
 // imports so that dns_zone.ts can depend on it without an import cycle.
 
 import { DNSZoneRDataFormatError } from '../dns_exception';
@@ -57,6 +57,18 @@ export function parse_txt_value(value: string): Uint8Array[] {
         result.push(Uint8Array.from(octets));
     }
     return result;
+}
+
+// character_string_octets returns text, the field named what, as a
+// <character-string> of the wire format (RFC 1035 §3.3): one octet with the
+// length, then the text in UTF-8. Throws DNSZoneRDataFormatError when that
+// octet does not hold the length: it would keep the low bits only.
+export function character_string_octets(text: string, what: string): Uint8Array {
+    const octets = Buffer.from(text, 'utf8');
+    if (octets.length > MAX_OCTET) {
+        throw new DNSZoneRDataFormatError(`${what}: ${octets.length} octets, more than ${MAX_OCTET}`);
+    }
+    return Uint8Array.of(octets.length, ...octets);
 }
 
 // split_quoted_fields splits value at the white space that is neither in

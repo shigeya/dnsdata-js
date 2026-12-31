@@ -14,6 +14,8 @@ import { parse_uint } from '../../wire/uint';
 import { ResourceRecord, ResourceRecordHandler } from '../dns_zone';
 import { DNSZonePresentationFormatError } from '../../dns_exception';
 
+const DIGITS_PER_OCTET = 2;
+
 // RFC 7043 §3/§4: EUI48 and EUI64 share the same structure (fixed-length address).
 // This class handles both; only the expected byte length differs.
 export class DNSRR_EUI extends ResourceRecordHandler {
@@ -23,10 +25,10 @@ export class DNSRR_EUI extends ResourceRecordHandler {
         super(rr);
         // RFC 7043 §3.3/§4.3: Presentation format is hex digits separated by hyphens
         const parts = value.trim().split('-');
-        if (parts.length !== expectedLength) {
+        if (parts.length !== expectedLength || parts.some((octet) => octet.length !== DIGITS_PER_OCTET)) {
             const typeName = expectedLength === 6 ? 'EUI48' : 'EUI64';
             throw new DNSZonePresentationFormatError(
-                `${typeName}: expected ${expectedLength} hex octets separated by hyphens: ${value}`);
+                `${typeName}: expected ${expectedLength} octets of two hex digits separated by hyphens: ${value}`);
         }
         this.address = new Uint8Array(expectedLength);
         for (let i = 0; i < expectedLength; i++) {

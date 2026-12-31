@@ -15,6 +15,7 @@
 import { WireBuilder } from '../../wire/dns_wire_util';
 import { domain_name2wire } from '../../wire/dns_wire';
 import { parse_uint } from '../../wire/uint';
+import { character_string_octets } from '../character_string';
 import { ResourceRecord, ResourceRecordHandler } from '../dns_zone';
 import { DNSZonePresentationFormatError } from '../../dns_exception';
 
@@ -41,35 +42,16 @@ export class DNSRR_NAPTR extends ResourceRecordHandler {
 
     // RFC 3403 §4.1: Wire format
     get_wire_body(builder: WireBuilder): void {
-        const flags_buf = Buffer.from(this.flags, 'utf-8');
-        const services_buf = Buffer.from(this.services, 'utf-8');
-        const regexp_buf = Buffer.from(this.regexp, 'utf-8');
-        const replacement_wire = domain_name2wire(this.replacement);
-
-        const rdlen = 2 + 2
-            + 1 + flags_buf.length
-            + 1 + services_buf.length
-            + 1 + regexp_buf.length
-            + replacement_wire.length;
-
-        builder.append_uint16(rdlen);
+        const fields = [
+            character_string_octets(this.flags, 'NAPTR flags'),
+            character_string_octets(this.services, 'NAPTR services'),
+            character_string_octets(this.regexp, 'NAPTR regexp'),
+            domain_name2wire(this.replacement), // not compressed
+        ];
+        builder.append_uint16(2 + 2 + fields.reduce((sum, field) => sum + field.length, 0));
         builder.append_uint16(this.order);
         builder.append_uint16(this.preference);
-
-        // flags as character-string
-        builder.append_uint8(flags_buf.length);
-        builder.append_bytes(flags_buf);
-
-        // services as character-string
-        builder.append_uint8(services_buf.length);
-        builder.append_bytes(services_buf);
-
-        // regexp as character-string
-        builder.append_uint8(regexp_buf.length);
-        builder.append_bytes(regexp_buf);
-
-        // replacement as uncompressed domain name
-        builder.append_bytes(replacement_wire);
+        for (const field of fields) builder.append_bytes(field);
     }
 
     clone(): DNSRR_NAPTR {
@@ -121,10 +103,13 @@ function parseNAPTR(value: string): {
     return { order, preference, flags: flags.value, services: services.value, regexp: regexp.value, replacement };
 }
 
-// Parse a quoted string at position, returns value and next position after closing quote + whitespace
+// The \r is what is left of a CR LF within parentheses.
+const BLANK = /[ \t\r]/;
+
+// Parse a quoted string at position, returns value and next position after closing quote + blanks.
+// A line end is not a blank: it ends the record (RFC 1035 §5.1).
 function parseQuotedString(s: string, pos: number): { value: string; nextPos: number } {
-    // Skip whitespace
-    while (pos < s.length && /\s/.test(s[pos])) pos++;
+    while (pos < s.length && BLANK.test(s[pos])) pos++;
 
     if (pos >= s.length || s[pos] !== '"') {
         throw new DNSZonePresentationFormatError("NAPTR: expected quoted string at position " + pos);
@@ -147,8 +132,7 @@ function parseQuotedString(s: string, pos: number): { value: string; nextPos: nu
     }
     pos++; // skip closing quote
 
-    // Skip trailing whitespace
-    while (pos < s.length && /\s/.test(s[pos])) pos++;
+    while (pos < s.length && BLANK.test(s[pos])) pos++;
 
     return { value, nextPos: pos };
 }

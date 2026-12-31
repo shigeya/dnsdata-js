@@ -128,10 +128,10 @@ function rdata_uint(text: string, bits: UintBits, what: string): number {
 }
 
 // as_rdata_error returns e, thrown while a record was encoded, as the error of
-// malformed RDATA when it is about the text of the value or a name in it
-// (UF-063). Any other error is returned as it is.
+// malformed RDATA when it is about the text of the value, or a name or a type
+// in it (UF-063). Any other error is returned as it is.
 function as_rdata_error(e: unknown): unknown {
-    if (e instanceof DNSZonePresentationFormatError || e instanceof DNSWireError) {
+    if (e instanceof DNSZonePresentationFormatError || e instanceof DNSWireError || e instanceof UnknownRRTypeError) {
         return new DNSZoneRDataFormatError(e.message);
     }
     return e;
@@ -332,6 +332,7 @@ export class ResourceRecord {
     // Shared by NS (§3.3.11), CNAME (§3.3.1), and PTR (§3.3.12).
     private _wire_body_ns(builder: WireBuilder): void {
         const name = this.value.trim().split(/\s+/)[0];
+        if (name === '') throw new DNSZoneRDataFormatError(`${RRTypeName(this.type)}: no name`);
         const wire = domain_name2wire(name);
         builder.append_uint16(wire.length);
         builder.append_bytes(wire);

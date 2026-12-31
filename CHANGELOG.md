@@ -12,6 +12,25 @@ co-developed under the model described in
 "is your TS verifier as featureful as the Go one of the same
 version?" question answerable at a glance.
 
+## [Unreleased]
+
+### Fixed
+
+- Some values in presentation form were read or written in another way than in
+  dnsdata-go and dnsdata-rs. The validation of received answers is not concerned.
+  - A HINFO or NAPTR record with a character-string of more than 255 octets is an
+    error. RDATA that does not decode was written for it.
+  - Each octet of an EUI48 or EUI64 record has two hexadecimal digits, as RFC 7043
+    has it; `0-00-5e-00-53-2a` was read.
+  - White space in front of the value of an SSHFP, TLSA or SMIMEA record is
+    skipped, a CR LF within parentheses is read, and a record without a
+    fingerprint or data is an error.
+  - A line end between two strings of a NAPTR record is an error, unless it is in
+    parentheses.
+  - An NS, CNAME, PTR or DNAME record with an empty value is an error.
+  - An unknown type in a CSYNC or RRSIG record is a `DNSZoneRDataFormatError` of
+    `get_wire_body`; it was an `UnknownRRTypeError`.
+
 ## [0.25.0] — 2026-12-31
 
 Released together with dnsdata-go and dnsdata-rs 0.25.0. The three read and write the text of

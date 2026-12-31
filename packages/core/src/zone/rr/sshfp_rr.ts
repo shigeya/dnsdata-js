@@ -20,7 +20,8 @@ export class DNSRR_SSHFP extends ResourceRecordHandler {
     constructor(rr: ResourceRecord | null, value: string) {
         super(rr);
         // Parse: "{algorithm} {fp_type} {hex_fingerprint}"
-        const m = value.match(/^(\d+)\s+(\d+)\s+(.*)$/);
+        // The hex may hold the \r of a CR LF within parentheses, which `.` does not match.
+        const m = value.trim().match(/^(\d+)\s+(\d+)\s+([^\n]+)$/);
         if (!m) throw new DNSZonePresentationFormatError("SSHFP: Presentation format error: " + value);
 
         this.algorithm = parse_uint(m[1], 8, 'SSHFP algorithm');

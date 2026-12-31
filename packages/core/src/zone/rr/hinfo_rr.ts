@@ -9,6 +9,7 @@
 //   e.g. "INTEL-386" "UNIX"  or  INTEL-386 UNIX
 
 import { WireBuilder } from '../../wire/dns_wire_util';
+import { character_string_octets } from '../character_string';
 import { ResourceRecord, ResourceRecordHandler } from '../dns_zone';
 import { DNSZonePresentationFormatError } from '../../dns_exception';
 
@@ -62,14 +63,11 @@ export class DNSRR_HINFO extends ResourceRecordHandler {
     // RFC 1035 §3.3.2: RDATA = cpu<character-string> + os<character-string>
     // Each character-string: length(1) + data(variable)
     get_wire_body(builder: WireBuilder): void {
-        const cpuBuf = Buffer.from(this.cpu, 'utf-8');
-        const osBuf = Buffer.from(this.os, 'utf-8');
-        const rdlen = 1 + cpuBuf.length + 1 + osBuf.length;
-        builder.append_uint16(rdlen);
-        builder.append_uint8(cpuBuf.length);
-        builder.append_bytes(cpuBuf);
-        builder.append_uint8(osBuf.length);
-        builder.append_bytes(osBuf);
+        const cpu = character_string_octets(this.cpu, 'HINFO CPU');
+        const os = character_string_octets(this.os, 'HINFO OS');
+        builder.append_uint16(cpu.length + os.length);
+        builder.append_bytes(cpu);
+        builder.append_bytes(os);
     }
 
     clone(): DNSRR_HINFO {

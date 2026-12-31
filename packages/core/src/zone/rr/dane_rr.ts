@@ -10,6 +10,10 @@ import { parse_hex } from '../octets';
 import { ResourceRecord, ResourceRecordHandler } from '../dns_zone';
 import { DNSZonePresentationFormatError } from '../../dns_exception';
 
+// The three numbers and the hex, which may hold the \r of a CR LF within
+// parentheses (`.` does not match it).
+const VALUE = /^(\d+)\s+(\d+)\s+(\d+)\s+([^\n]+)$/;
+
 export class DNSRR_TLSA extends ResourceRecordHandler {
     readonly usage: number;
     readonly selector: number;
@@ -19,7 +23,7 @@ export class DNSRR_TLSA extends ResourceRecordHandler {
     constructor(rr: ResourceRecord | null, value: string) {
         super(rr);
         // Parse: "{usage} {selector} {matching_type} {hex_data}"
-        const m = value.match(/^(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/);
+        const m = value.trim().match(VALUE);
         if (!m) throw new DNSZonePresentationFormatError("TLSA: Presentation format error: " + value);
 
         this.usage = parse_uint(m[1], 8, 'TLSA usage');
@@ -51,7 +55,7 @@ export class DNSRR_SMIMEA extends ResourceRecordHandler {
     constructor(rr: ResourceRecord | null, value: string) {
         super(rr);
         // Parse: "{usage} {selector} {matching_type} {hex_data}"
-        const m = value.match(/^(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/);
+        const m = value.trim().match(VALUE);
         if (!m) throw new DNSZonePresentationFormatError("SMIMEA: Presentation format error: " + value);
 
         this.usage = parse_uint(m[1], 8, 'SMIMEA usage');
