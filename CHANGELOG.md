@@ -20,9 +20,9 @@ The numbers UF-NNN are those of the
 ### Changed: look at these before you upgrade
 
 - **Some values in presentation form are refused that were read** (UF-075), as in
-  dnsdata-go and dnsdata-rs. They are malformed, and `get_wire_body` and
-  `read_string_strict` report them. No value is read as another one. Received
-  records and their validation are not concerned.
+  dnsdata-go and dnsdata-rs. `get_wire_body` and `read_string_strict` throw for them,
+  and `get_handler` can as well. No value is read as another one. Received records
+  and their validation are not concerned.
   - A HINFO or NAPTR record with a character-string of more than 255 octets. RDATA
     that does not decode was written for it.
   - An EUI48 or EUI64 record with an octet that is not two hexadecimal digits, as

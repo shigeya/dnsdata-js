@@ -322,8 +322,8 @@ export function no_encoder_error(type: number): DNSZoneRDataFormatError {
 
 // check_encodes encodes rr once; an error or an empty encoding (no
 // encoder for the type) rejects the record. So does a mnemonic in a list of
-// types that is not known: the handlers leave it out, and the record would
-// say that the type does not exist (UF-061).
+// types that is not known: those of NSEC and NSEC3 leave it out, and the record
+// would say that the type does not exist (UF-061).
 function check_encodes(rr: WireEncodable): void {
     const builder = new WireBuilder();
     try {
