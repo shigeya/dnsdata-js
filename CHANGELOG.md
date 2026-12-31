@@ -14,22 +14,31 @@ version?" question answerable at a glance.
 
 ## [Unreleased]
 
+The numbers UF-NNN are those of the
+[catalogue in dnsdata-go](https://github.com/shigeya/dnsdata-go/blob/main/UPSTREAM_FEEDBACK.md).
+
+### Changed: look at these before you upgrade
+
+- **Some values in presentation form are refused that were read** (UF-075), as in
+  dnsdata-go and dnsdata-rs. They are malformed, and `get_wire_body` and
+  `read_string_strict` report them. No value is read as another one. Received
+  records and their validation are not concerned.
+  - A HINFO or NAPTR record with a character-string of more than 255 octets. RDATA
+    that does not decode was written for it.
+  - An EUI48 or EUI64 record with an octet that is not two hexadecimal digits, as
+    in `0-00-5e-00-53-2a` (RFC 7043).
+  - An SSHFP, TLSA or SMIMEA record without a fingerprint or data.
+  - An NS, CNAME, PTR or DNAME record with an empty value.
+  - A NAPTR record with a line end between its strings that is not in parentheses.
+- An unknown type in a CSYNC or RRSIG record is a `DNSZoneRDataFormatError` of
+  `get_wire_body`; it was an `UnknownRRTypeError`. dnsdata-js has always refused
+  it; dnsdata-go and dnsdata-rs do so in CSYNC from 0.25.1 (UF-076).
+
 ### Fixed
 
-- Some values in presentation form were read or written in another way than in
-  dnsdata-go and dnsdata-rs. The validation of received answers is not concerned.
-  - A HINFO or NAPTR record with a character-string of more than 255 octets is an
-    error. RDATA that does not decode was written for it.
-  - Each octet of an EUI48 or EUI64 record has two hexadecimal digits, as RFC 7043
-    has it; `0-00-5e-00-53-2a` was read.
-  - White space in front of the value of an SSHFP, TLSA or SMIMEA record is
-    skipped, a CR LF within parentheses is read, and a record without a
-    fingerprint or data is an error.
-  - A line end between two strings of a NAPTR record is an error, unless it is in
-    parentheses.
-  - An NS, CNAME, PTR or DNAME record with an empty value is an error.
-  - An unknown type in a CSYNC or RRSIG record is a `DNSZoneRDataFormatError` of
-    `get_wire_body`; it was an `UnknownRRTypeError`.
+- White space in front of the value of an SSHFP, TLSA or SMIMEA record is skipped,
+  and such a record in parentheses over several lines is read in a file with CR LF
+  (UF-075).
 
 ## [0.25.0] — 2026-12-31
 
