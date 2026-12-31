@@ -12,6 +12,97 @@ co-developed under the model described in
 "is your TS verifier as featureful as the Go one of the same
 version?" question answerable at a glance.
 
+## [Unreleased]
+
+The numbers UF-NNN are those of the
+[catalogue in dnsdata-go](https://github.com/shigeya/dnsdata-go/blob/main/UPSTREAM_FEEDBACK.md).
+
+### Changed: look at these before you upgrade
+
+- **The value of a numbered SvcParamKey is text, no longer hexadecimal**
+  (UF-058), as RFC 9460 §2.1 has it. **`key667=ab` in a zone was the octet 0xab
+  and is now the two octets of `ab`, without an error.** Write `key667=\171`
+  for the former, and expect text when you read such a value of a received SVCB
+  or HTTPS record. Keys with a name (`alpn`, `port`, `ech`, …) and the
+  validation of answers are not concerned.
+- **A value that cannot be encoded is a `DNSZoneRDataFormatError`** (UF-063),
+  as in dnsdata-go and dnsdata-rs. `get_wire_body`, and the `cause` of a
+  `DNSZoneParseError`, had a `DNSZonePresentationFormatError`, or a
+  `DNSWireError` for a malformed name in the RDATA. Only code that looks at
+  those classes has to be changed; `DNSZoneParseError` and the base class
+  `DNSZoneException` are the same. A handler built directly and `get_handler`
+  throw what they did.
+- `records_canonical` and `print_canonical` throw for a record of a type
+  without an encoder whose RDATA is known only as text; two of them were taken
+  for one (UF-059). Register the handlers of the types
+  (`registerAllHandlers()`), or write the RDATA in generic form (`\#`).
+- Text that a record or a name cannot hold is an error, where it was changed or
+  cut before: malformed hexadecimal and base64 in TLSA, SMIMEA, SSHFP, CERT,
+  OPENPGPKEY and SVCB records (UF-054), numbers out of range (UF-049), a name
+  with an empty label or a character outside ASCII and a CAA tag with one
+  (UF-051), `192.0.2.01` in an A record or an `ipv4hint` and an IPv4-mapped
+  address in an `ipv6hint` (UF-052), and sizes above 90,000,000.00 m in a LOC record
+  (UF-050). `validate` throws `VerifierInvalidQNameError` for such a name, and
+  for one of more than 255 octets, before any query. `read_string_strict`
+  refuses an unknown type in the type list of an NSEC or NSEC3 record (UF-061).
+- `parseRootAnchors` refuses a member that the format does not have, and a value
+  of another type or out of range (UF-066).
+- Five texts of `bogusReason` are those of dnsdata-go now, and the members of a
+  Result are in its order, so that `JSON.stringify` gives the same text
+  (UF-064). Use `reasonCode` to tell the reasons apart.
+- A change to `BUILTIN_ROOT_ANCHORS` has no effect on a `Verifier` any more
+  (UF-065). Pass the anchors to it; `builtinRootAnchors()` returns a copy to
+  start from.
+
+### Changed: validation
+
+No answer that was not validated before is Secure now, but for a signature
+whose period includes the year 2106. Some records that a zone should not have
+are not used any more.
+
+- Only records of class IN are used (UF-069). **A resolver of your own that
+  does not set the class of its records has to set it (1).** `find_rrsigs` does
+  not return an RRSIG of another class than the RRset.
+- The times of a signature are compared as serial numbers (UF-070, RFC 4034
+  §3.1.5). One that expires more than 2^31 seconds (68 years) from now is
+  Bogus, `sig-expired`.
+- `ttl` and `negativeTtl` in a Result can be smaller: the TTL of the RRSIG
+  limits them as well (UF-071, RFC 4035 §5.3.3).
+- An NSEC3 whose owner or next hash is malformed takes no part in a proof, and
+  a delegation with a CNAME is not proven to have no DS. `proves_no_ds` returns
+  false when CNAME is listed, and `nsec3_candidates` has a second argument, the
+  name of the zone, that can be left out (UF-072).
+- Where a zone has signed NSEC or NSEC3 records that contradict each other, the
+  outcome does not depend on their order (UF-073).
+- The bits of NSEC and RRSIG in an NSEC are not looked at (UF-074, RFC 4035
+  §5.4): `proves_no_data` of an NSEC returns false for both types.
+
+### Fixed
+
+- **The deadline and the signal of a DoH query hold until the body has been
+  read** (UF-045). They were let go once the header had arrived, so a provider
+  that stopped there was waited for without limit.
+- The Content-Type of a DoH response is compared as a media type: in any case,
+  and as a whole (UF-046).
+- `read_string` reads a text with CR LF line ends, of which it read nothing
+  (UF-047), relative names under `$ORIGIN .` (UF-053), and what follows a line
+  that is no record, at which it threw (UF-048).
+- An escaped comma in an `alpn` value is read, and names such as `constructor`
+  are not taken for the name of an SvcParamKey or of a CERT type (UF-058).
+- A LOC record with the half of a centimetre south, west or below is rounded as
+  in dnsdata-go (UF-050).
+- A received CAA record with a tag that is not plain text is presented in
+  generic form, which reads back (UF-051).
+- `$ORIGIN`, the `-type` of `dnsview` and the type given to `dnsdata` take ASCII
+  letters only (UF-062). `dnsview` reads `-cd=1` and `-timeout .5s` (UF-067).
+- `Zone.print(0)` prints every type (UF-068).
+
+### Documentation
+
+- For the browser, use the WebAssembly module of
+  [dnsdata-rs](https://github.com/shigeya/dnsdata-rs); this package needs the
+  `crypto` module of Node.
+
 ## [0.24.0] — 2026-12-29
 
 A security release, together with dnsdata-go and dnsdata-rs: a key that its
