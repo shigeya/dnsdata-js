@@ -12,7 +12,12 @@ co-developed under the model described in
 "is your TS verifier as featureful as the Go one of the same
 version?" question answerable at a glance.
 
-## [Unreleased]
+## [0.25.1] — 2026-12-31
+
+Released together with dnsdata-go and dnsdata-rs 0.25.1. It is about records in
+presentation form that the three did not read alike. **Some values are refused that were read: look
+for them in your zones before you upgrade, the list is below.**
+The validation of answers is that of 0.25.0. It is no security release.
 
 The numbers UF-NNN are those of the
 [catalogue in dnsdata-go](https://github.com/shigeya/dnsdata-go/blob/main/UPSTREAM_FEEDBACK.md).
